@@ -25,6 +25,7 @@ fn main() {
             commands::get_settings,
             commands::save_connection,
             commands::set_theme,
+            commands::set_language,
             commands::set_in_use,
             commands::connect,
             commands::read_status,

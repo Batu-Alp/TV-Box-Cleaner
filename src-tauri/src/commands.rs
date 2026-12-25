@@ -8,13 +8,13 @@ use std::thread;
 use boxbroom_core::action::{Action, AnimationValues, Confirmation};
 use boxbroom_core::adb::{Adb, AdbError, ProcessRunner, Target};
 use boxbroom_core::assistant::{
-    find_claude, Assistant, AssistantError, Event, StopHandle, INSPECT_MESSAGE,
+    find_claude, inspect_message, Assistant, AssistantError, Event, StopHandle,
 };
 use boxbroom_core::cleaner::{Cleaner, Refusal};
 use boxbroom_core::history::{History, HistoryList, Record};
 use boxbroom_core::names::display_name;
 use boxbroom_core::service::{AppList, AppMemory, Connection, Status};
-use boxbroom_core::settings::{Settings, Theme};
+use boxbroom_core::settings::{Language, Settings, Theme};
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::State;
@@ -103,6 +103,7 @@ impl AppState {
             claude: find_claude().ok_or(AssistantError::ClaudeMissing)?,
             server: std::env::current_exe().map_err(|_| failed)?,
             data_dir: self.path.parent().ok_or(failed)?.to_path_buf(),
+            language: self.settings().language,
         })
     }
 
@@ -164,6 +165,14 @@ pub fn save_connection(
 pub fn set_theme(state: State<'_, AppState>, theme: Theme) -> CommandResult<Settings> {
     state.update(|s| {
         s.theme = theme;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn set_language(state: State<'_, AppState>, language: Language) -> CommandResult<Settings> {
+    state.update(|s| {
+        s.language = language;
         Ok(())
     })
 }
@@ -296,7 +305,7 @@ pub async fn assistant_send(
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return Err(CommandError::Busy),
         };
-        let message = message.as_deref().unwrap_or(INSPECT_MESSAGE);
+        let message = message.as_deref().unwrap_or(inspect_message(assistant.language));
         let result = assistant.send(message, session.as_deref(), &stop, |event| {
             // The window may be closing.
             let _ = on_event.send(event);

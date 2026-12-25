@@ -4,10 +4,10 @@
 const NAMES: &[(&str, &str)] = &[
     ("com.android.vending", "Google Play Store"),
     ("com.disney.disneyplus", "Disney+"),
-    ("com.google.android.gms", "Google Play Hizmetleri"),
-    ("com.google.android.katniss", "Google Asistan"),
+    ("com.google.android.gms", "Google Play Services"),
+    ("com.google.android.katniss", "Google Assistant"),
     ("com.google.android.play.games", "Google Play Games"),
-    ("com.google.android.tvlauncher", "Android TV Ana Ekran"),
+    ("com.google.android.tvlauncher", "Android TV Home"),
     ("com.google.android.webview", "Android WebView"),
     ("com.google.android.youtube.tv", "YouTube"),
     ("com.google.android.youtube.tvmusic", "YouTube Music"),

@@ -1,12 +1,15 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type Theme = "system" | "light" | "dark";
+export type Theme = "light" | "dark";
+
+export type Language = "tr" | "en";
 
 export interface Settings {
   host: string;
   port: number;
   adbPath: string;
   theme: Theme;
+  language: Language;
 }
 
 export type Connection =
@@ -152,6 +155,7 @@ export const api = {
   saveConnection: (host: string, port: number, adbPath: string) =>
     invoke<Settings>("save_connection", { host, port, adbPath }),
   setTheme: (theme: Theme) => invoke<Settings>("set_theme", { theme }),
+  setLanguage: (language: Language) => invoke<Settings>("set_language", { language }),
   setInUse: (pkg: string, inUse: boolean) =>
     invoke<Settings>("set_in_use", { package: pkg, inUse }),
   connect: () => invoke<Connection>("connect"),

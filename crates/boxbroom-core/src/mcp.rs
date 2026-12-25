@@ -18,7 +18,7 @@ pub const TOOLS: [&str; 5] =
     ["get_status", "list_apps", "get_app_details", "get_history", "propose_action"];
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
-const MARKED_AS_USED: &str = "the user marked this app with the \"Kullanıyoruz\" switch on the \
+const MARKED_AS_USED: &str = "the user marked this app with the \"Kullanıyoruz\" (\"We use this\" in English) switch on the \
     Uygulamalar screen. It says nothing about whether the app is running. Only the user can \
     turn the switch off";
 const HISTORY_LIMIT: usize = 40;
@@ -217,7 +217,7 @@ fn tool_list() -> Value {
         ),
         read(
             "list_apps",
-            "All installed apps with storage, RAM, state and whether the safety rules or the household block changing them. enabled means that the app may run, not that it is running. ramBytes is null when no process was seen or RAM could not be read. markedAsUsed is the switch \"Kullanıyoruz\" that the user sets by hand to protect an app, it does not mean that the app is running. App sizes are cached by the box and can be old. smallProtectedApps are under 20 MB or of unknown size, not running and cannot be changed. Can take a minute.",
+            "All installed apps with storage, RAM, state and whether the safety rules or the household block changing them. enabled means that the app may run, not that it is running. ramBytes is null when no process was seen or RAM could not be read. markedAsUsed is the switch \"Kullanıyoruz\" (\"We use this\" in English) that the user sets by hand to protect an app, it does not mean that the app is running. App sizes are cached by the box and can be old. smallProtectedApps are under 20 MB or of unknown size, not running and cannot be changed. Can take a minute.",
             json!({}),
             json!([])
         ),

@@ -10,13 +10,14 @@ import {
   type ErrorKind,
   type HistoryList,
   type HistoryRecord,
+  type Language,
   type ReturnedApp,
   type Settings,
   type Status,
   type Theme,
 } from "./api";
 import { formatBytes } from "./format";
-import { s } from "./strings";
+import { applyLanguage, s } from "./strings";
 
 export type LinkState = Connection["state"] | "idle" | "connecting" | "lost";
 
@@ -56,8 +57,7 @@ export function errorKind(error: unknown): ErrorKind {
 }
 
 function applyTheme(theme: Theme) {
-  if (theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.theme = theme;
 }
 
 /** Shows the error and updates the connection when the box is gone. */
@@ -72,6 +72,7 @@ function report(error: unknown) {
 export async function start() {
   store.settings = await api.getSettings();
   applyTheme(store.settings.theme);
+  applyLanguage(store.settings.language);
   if (store.settings.host) await connect();
 }
 
@@ -182,6 +183,18 @@ export async function setInUse(app: App, inUse: boolean) {
     await api.setInUse(app.package, inUse);
   } catch (error) {
     app.inUse = before;
+    store.error = s.errors[errorKind(error)];
+  }
+}
+
+export async function setLanguage(language: Language) {
+  try {
+    store.settings = await api.setLanguage(language);
+    applyLanguage(language);
+    // These are finished sentences in the old language.
+    store.notice = null;
+    store.error = "";
+  } catch (error) {
     store.error = s.errors[errorKind(error)];
   }
 }

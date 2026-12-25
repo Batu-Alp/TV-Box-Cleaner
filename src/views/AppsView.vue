@@ -54,11 +54,11 @@ function sortValue(app: App): string | number | null {
 }
 
 const rows = computed(() => {
-  const term = search.value.trim().toLocaleLowerCase("tr");
+  const term = search.value.trim().toLocaleLowerCase(s.locale);
   const matches = (store.apps ?? []).filter(
     (app) =>
       (filter.value === "all" || app.system === (filter.value === "system")) &&
-      (app.name.toLocaleLowerCase("tr").includes(term) || app.package.toLowerCase().includes(term)),
+      (app.name.toLocaleLowerCase(s.locale).includes(term) || app.package.toLowerCase().includes(term)),
   );
   const direction = descending.value ? -1 : 1;
   return matches
@@ -70,11 +70,11 @@ const rows = computed(() => {
       } else {
         const order =
           typeof a.value === "string"
-            ? a.value.localeCompare(String(b.value), "tr")
+            ? a.value.localeCompare(String(b.value), s.locale)
             : a.value - Number(b.value);
         if (order) return order * direction;
       }
-      return a.app.name.localeCompare(b.app.name, "tr");
+      return a.app.name.localeCompare(b.app.name, s.locale);
     })
     .map((row) => row.app);
 });

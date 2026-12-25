@@ -79,10 +79,10 @@ pub fn input_schema() -> Value {
                 "enum": ["off", "fast", "normal"],
                 "description": "Required for set_animation, not allowed otherwise."
             },
-            "reason": text("Why this helps, in plain Turkish."),
-            "expected_effect": text("What will change and roughly how much, in plain Turkish."),
+            "reason": text("Why this helps, in plain words and in the language of your answers."),
+            "expected_effect": text("What will change and roughly how much, in plain words and in the language of your answers."),
             "risk": { "type": "string", "enum": ["low", "medium", "high"] },
-            "risk_note": text("What could go wrong and whether it can be undone, in plain Turkish.")
+            "risk_note": text("What could go wrong and whether it can be undone, in plain words and in the language of your answers.")
         }
     })
 }
