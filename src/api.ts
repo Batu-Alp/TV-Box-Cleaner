@@ -33,6 +33,59 @@ export interface App {
   enabled: boolean | null;
   storage: { appBytes: number; dataBytes: number; cacheBytes: number } | null;
   inUse: boolean;
+  /** Why the box rules forbid it, apart from being in use. */
+  disableBlock: Block | null;
+  uninstallBlock: Block | null;
+}
+
+export type Block =
+  | "protected"
+  | "unknownSystem"
+  | "activeRole"
+  | "unverified"
+  | "notInstalled"
+  | "notUserInstalled";
+
+/** Window, transition and animator scale. `null` was never set. */
+export type AnimationValues = [number | null, number | null, number | null];
+
+export type Action =
+  | { kind: "clearCaches" }
+  | { kind: "disableApp"; package: string }
+  | { kind: "enableApp"; package: string }
+  | { kind: "keepEnabled"; package: string }
+  | { kind: "setAnimation"; values: AnimationValues }
+  | { kind: "reboot" }
+  | { kind: "uninstall"; package: string };
+
+export type Confirmation = { kind: "reboot" } | { kind: "uninstallAndLoseData"; package: string };
+
+export type Outcome = "success" | "failed" | "unconfirmed";
+
+export interface Snapshot {
+  freeStorageBytes: number | null;
+  freeRamBytes: number | null;
+}
+
+export interface HistoryRecord {
+  id: number;
+  atMs: number;
+  action: Action;
+  before: Snapshot;
+  undoOf?: number;
+  finished: { atMs: number; outcome: Outcome; after: Snapshot } | null;
+  appName: string | null;
+  canUndo: boolean;
+}
+
+export interface HistoryList {
+  records: HistoryRecord[];
+  unreadableLines: number;
+}
+
+export interface ReturnedApp {
+  package: string;
+  name: string;
 }
 
 export interface AppList {
@@ -53,7 +106,17 @@ export type ErrorKind =
   | "timeout"
   | "unauthorized"
   | "disconnected"
-  | "failed";
+  | "failed"
+  | "busy"
+  | "inUse"
+  | "wrongDevice"
+  | "confirmationMissing"
+  | "alreadyDone"
+  | "invalidValue"
+  | "stateUnknown"
+  | "cannotUndo"
+  | "historyFailed"
+  | Block;
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
@@ -66,4 +129,10 @@ export const api = {
   readStatus: () => invoke<Status>("read_status"),
   readApps: () => invoke<AppList>("read_apps"),
   readAppMemory: () => invoke<AppMemory>("read_app_memory"),
+  runAction: (action: Action, confirmation: Confirmation | null) =>
+    invoke<HistoryRecord>("run_action", { action, confirmation }),
+  undoAction: (id: number) => invoke<HistoryRecord>("undo_action", { id }),
+  readAnimation: () => invoke<AnimationValues>("read_animation"),
+  readReturnedApps: () => invoke<ReturnedApp[]>("read_returned_apps"),
+  readHistory: () => invoke<HistoryList>("read_history"),
 };

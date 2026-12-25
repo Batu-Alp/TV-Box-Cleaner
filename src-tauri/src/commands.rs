@@ -2,9 +2,14 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
+use std::thread;
 
+use boxbroom_core::action::{Action, AnimationValues, Confirmation};
 use boxbroom_core::adb::{Adb, AdbError, ProcessRunner, Target};
+use boxbroom_core::cleaner::{Cleaner, Refusal};
+use boxbroom_core::history::{History, HistoryList, Record};
+use boxbroom_core::names::display_name;
 use boxbroom_core::service::{AppList, AppMemory, Connection, Status};
 use boxbroom_core::settings::{Settings, Theme};
 use serde::Serialize;
@@ -22,6 +27,19 @@ pub enum CommandError {
     Unauthorized,
     Disconnected,
     Failed,
+    /// Another action is still running.
+    Busy,
+    #[serde(untagged)]
+    Refused(Refusal),
+}
+
+impl From<Refusal> for CommandError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Adb(error) => error.into(),
+            other => Self::Refused(other),
+        }
+    }
 }
 
 impl From<AdbError> for CommandError {
@@ -41,12 +59,16 @@ type CommandResult<T> = Result<T, CommandError>;
 pub struct AppState {
     path: PathBuf,
     settings: Mutex<Settings>,
+    history: History,
+    /// Held while an action runs, so that actions never overlap.
+    action: Arc<Mutex<()>>,
 }
 
 impl AppState {
     pub fn load(path: PathBuf) -> io::Result<Self> {
         let settings = Mutex::new(Settings::load(&path)?);
-        Ok(Self { path, settings })
+        let history = History::new(path.with_file_name("history.jsonl"));
+        Ok(Self { path, settings, history, action: Arc::default() })
     }
 
     fn settings(&self) -> Settings {
@@ -144,4 +166,74 @@ pub async fn read_apps(state: State<'_, AppState>) -> CommandResult<AppList> {
 #[tauri::command]
 pub async fn read_app_memory(state: State<'_, AppState>) -> CommandResult<AppMemory> {
     with_box(state.settings(), |adb, _| Ok(adb.app_memory()?)).await
+}
+
+async fn with_cleaner<T: Send + 'static>(
+    state: &AppState,
+    work: impl FnOnce(&Cleaner<ProcessRunner>) -> Result<T, Refusal> + Send + 'static,
+) -> CommandResult<T> {
+    let history = state.history.clone();
+    with_box(state.settings(), move |adb, settings| {
+        Ok(work(&Cleaner::new(&adb, &settings, &history, &thread::sleep))?)
+    })
+    .await
+}
+
+/// Like `with_cleaner`, but refuses to start while another action runs.
+async fn change_box(
+    state: &AppState,
+    work: impl FnOnce(&Cleaner<ProcessRunner>) -> Result<Record, Refusal> + Send + 'static,
+) -> CommandResult<Record> {
+    let action = state.action.clone();
+    let result = with_cleaner(state, move |cleaner| {
+        let _guard = match action.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(None),
+        };
+        work(cleaner).map(Some)
+    })
+    .await?;
+    result.ok_or(CommandError::Busy)
+}
+
+#[tauri::command]
+pub async fn run_action(
+    state: State<'_, AppState>,
+    action: Action,
+    confirmation: Option<Confirmation>,
+) -> CommandResult<Record> {
+    change_box(&state, move |cleaner| cleaner.run(action, confirmation)).await
+}
+
+#[tauri::command]
+pub async fn undo_action(state: State<'_, AppState>, id: u64) -> CommandResult<Record> {
+    change_box(&state, move |cleaner| cleaner.undo(id)).await
+}
+
+#[tauri::command]
+pub async fn read_animation(state: State<'_, AppState>) -> CommandResult<AnimationValues> {
+    with_cleaner(&state, |cleaner| cleaner.animation()).await
+}
+
+#[tauri::command]
+pub async fn read_returned_apps(state: State<'_, AppState>) -> CommandResult<Vec<ReturnedApp>> {
+    let packages = with_cleaner(&state, |cleaner| cleaner.returned_apps()).await?;
+    Ok(packages
+        .into_iter()
+        .map(|package| ReturnedApp { name: display_name(&package).to_string(), package })
+        .collect())
+}
+
+/// Works without the box.
+#[tauri::command]
+pub fn read_history(state: State<'_, AppState>) -> CommandResult<HistoryList> {
+    state.history.read().map_err(|_| Refusal::HistoryFailed.into())
+}
+
+/// A disabled app that the box enabled again.
+#[derive(Debug, Serialize)]
+pub struct ReturnedApp {
+    package: String,
+    name: String,
 }

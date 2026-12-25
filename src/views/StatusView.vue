@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from "vue";
+import CleaningCard from "../components/CleaningCard.vue";
 import ConnectionCard from "../components/ConnectionCard.vue";
+import ReturnedApps from "../components/ReturnedApps.vue";
 import UsageCard from "../components/UsageCard.vue";
 import { formatTime } from "../format";
 import { refreshStatus, store } from "../store";
@@ -23,11 +25,12 @@ onUnmounted(() => window.clearInterval(timer));
       <h2>{{ s.status.title }}</h2>
       <p>{{ s.status.subtitle }}</p>
     </div>
-    <button :disabled="store.link !== 'connected' || store.statusBusy" @click="refreshStatus">
+    <button :disabled="store.link !== 'connected' || store.statusBusy || !!store.running" @click="refreshStatus">
       {{ store.statusBusy ? s.common.refreshing : s.common.refresh }}
     </button>
   </header>
   <ConnectionCard />
+  <ReturnedApps v-if="store.returned.length" />
   <template v-if="store.status">
     <div class="usage-grid" :class="{ stale: store.link !== 'connected' }">
       <UsageCard :title="s.status.storage" :hint="s.status.storageHint" :usage="store.status.storage" />
@@ -40,5 +43,6 @@ onUnmounted(() => window.clearInterval(timer));
       />
     </div>
     <p class="note">{{ s.common.readAt(formatTime(store.status.readAtMs)) }}</p>
+    <CleaningCard />
   </template>
 </template>

@@ -3,10 +3,12 @@ import { onMounted, ref } from "vue";
 import type { Theme } from "./api";
 import { setTheme, start, store } from "./store";
 import { s } from "./strings";
+import ConfirmDialog from "./components/ConfirmDialog.vue";
 import AppsView from "./views/AppsView.vue";
+import HistoryView from "./views/HistoryView.vue";
 import StatusView from "./views/StatusView.vue";
 
-const views = { status: StatusView, apps: AppsView };
+const views = { status: StatusView, apps: AppsView, history: HistoryView };
 type View = keyof typeof views;
 const view = ref<View>("status");
 const themes: Theme[] = ["system", "light", "dark"];
@@ -46,6 +48,14 @@ onMounted(async () => {
   </aside>
   <main>
     <p v-if="store.error" class="alert" role="alert">{{ store.error }}</p>
+    <p v-if="store.running" class="notice" role="status">
+      {{ store.running === "reboot" ? s.actions.rebooting : s.actions.running }}
+    </p>
+    <p v-else-if="store.notice" :class="store.notice.good ? 'notice' : 'alert'" role="status">
+      {{ store.notice.text }}
+      <button @click="store.notice = null">{{ s.common.dismiss }}</button>
+    </p>
     <component :is="views[view]" />
   </main>
+  <ConfirmDialog />
 </template>

@@ -20,6 +20,11 @@ fn main() {
             commands::read_status,
             commands::read_apps,
             commands::read_app_memory,
+            commands::run_action,
+            commands::undo_action,
+            commands::read_animation,
+            commands::read_returned_apps,
+            commands::read_history,
         ])
         .run(tauri::generate_context!())
         .expect("the app window could not be opened");

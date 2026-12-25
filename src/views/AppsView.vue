@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { App } from "../api";
+import { ask } from "../confirm";
 import { formatBytes, formatTime } from "../format";
-import { refreshApps, setInUse, store } from "../store";
+import { refreshApps, runAction, setInUse, store } from "../store";
 import { s } from "../strings";
 
 type Column = keyof typeof s.apps.columns;
@@ -97,6 +98,27 @@ function memoryText(app: App) {
   return bytes ? formatBytes(bytes) : s.apps.notRunning;
 }
 
+const canAct = computed(() => store.link === "connected" && !store.running && !store.appsBusy);
+
+/** The same rules are enforced again by the core before anything runs. */
+function lockReason(app: App) {
+  if (app.disableBlock) return app.disableBlock;
+  return app.inUse ? "inUse" : null;
+}
+
+async function disable(app: App) {
+  if (await ask(s.confirm.disable(app.name))) {
+    await runAction({ kind: "disableApp", package: app.package });
+  }
+}
+
+async function uninstall(app: App) {
+  if (await ask({ ...s.confirm.uninstall(app.name), danger: true })) {
+    const { package: name } = app;
+    await runAction({ kind: "uninstall", package: name }, { kind: "uninstallAndLoseData", package: name });
+  }
+}
+
 function storageTitle(app: App) {
   if (!app.storage) return undefined;
   const { appBytes, dataBytes, cacheBytes } = app.storage;
@@ -113,7 +135,7 @@ function storageTitle(app: App) {
       </p>
     </div>
     <button
-      :disabled="store.link !== 'connected' || store.appsBusy || store.memoryBusy"
+      :disabled="store.link !== 'connected' || store.appsBusy || store.memoryBusy || !!store.running"
       @click="refreshApps"
     >
       {{ store.appsBusy || store.memoryBusy ? s.common.refreshing : s.common.refresh }}
@@ -144,6 +166,7 @@ function storageTitle(app: App) {
                 <span aria-hidden="true">{{ sortBy === column ? (descending ? "↓" : "↑") : "" }}</span>
               </button>
             </th>
+            <th class="act">{{ s.apps.actions }}</th>
           </tr>
         </thead>
         <tbody>
@@ -170,6 +193,29 @@ function storageTitle(app: App) {
                 :aria-label="`${app.name}: ${s.apps.columns.inUse}`"
                 @change="setInUse(app, ($event.target as HTMLInputElement).checked)"
               />
+            </td>
+            <td class="act">
+              <button
+                v-if="app.enabled === false"
+                :disabled="!canAct"
+                @click="runAction({ kind: 'enableApp', package: app.package })"
+              >
+                {{ s.apps.enable }}
+              </button>
+              <button v-else-if="app.enabled && !lockReason(app)" :disabled="!canAct" @click="disable(app)">
+                {{ s.apps.disable }}
+              </button>
+              <button
+                v-if="!app.uninstallBlock && !app.inUse"
+                class="danger"
+                :disabled="!canAct"
+                @click="uninstall(app)"
+              >
+                {{ s.apps.uninstall }}
+              </button>
+              <span v-if="app.enabled && lockReason(app)" class="muted" :title="s.errors[lockReason(app)!]">
+                {{ lockReason(app) === "inUse" ? s.apps.locked.inUse : s.apps.locked.protected }}
+              </span>
             </td>
           </tr>
         </tbody>
