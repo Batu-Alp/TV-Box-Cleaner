@@ -130,6 +130,23 @@ pub fn component_packages(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The keyboard and home screen in use, or `None` when the box did not name
+/// them clearly.
+pub fn active_roles(keyboard: &str, home: &str) -> Option<BTreeSet<String>> {
+    let mut roles = component_packages(home);
+    // `android` is the "choose an app" screen, not a home screen.
+    roles.remove("android");
+    if roles.is_empty() {
+        return None;
+    }
+    let keyboards = component_packages(keyboard);
+    if keyboards.is_empty() && !matches!(keyboard.trim(), "" | "null") {
+        return None;
+    }
+    roles.extend(keyboards);
+    Some(roles)
+}
+
 /// Reads one animation scale. The outer `None` means unreadable, the inner one
 /// that the setting was never changed.
 pub fn animation_scale(text: &str) -> Option<Option<f64>> {

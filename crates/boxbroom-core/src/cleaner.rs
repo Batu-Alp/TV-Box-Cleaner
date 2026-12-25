@@ -208,9 +208,10 @@ impl<'a, R: Runner> Cleaner<'a, R> {
     fn perform(&self, action: &Action, boot_count: Option<u64>) -> Outcome {
         match action {
             Action::ClearCaches => match self.adb.write(&WriteCommand::TrimCaches) {
-                Ok(output) if output.success => Outcome::Success,
-                Ok(_) => Outcome::Failed,
-                Err(_) => Outcome::Unconfirmed,
+                Ok(output) if !output.success => Outcome::Failed,
+                // Without a new `df` reading nobody knows what was freed.
+                Ok(_) if self.snapshot().free_storage_bytes.is_some() => Outcome::Success,
+                _ => Outcome::Unconfirmed,
             },
             Action::DisableApp { package } => {
                 let _ = self.adb.write(&WriteCommand::Disable(package.clone()));
@@ -250,17 +251,9 @@ impl<'a, R: Runner> Cleaner<'a, R> {
         }
     }
 
-    fn reboot(&self, boot_count: Option<u64>) -> Outcome {
-        let Ok(list) = self.history.read() else {
-            return Outcome::Failed;
-        };
-        if let Some(changed_ms) = list.last_app_change_ms() {
-            let settled = Duration::from_millis(now_ms().saturating_sub(changed_ms));
-            let remaining = SETTLE_BEFORE_REBOOT.saturating_sub(settled);
-            if !remaining.is_zero() {
-                (self.sleep)(remaining);
-            }
-        }
+    fn reboot(&self, old_count: Option<u64>) -> Outcome {
+        // Changes made outside this app need the same time, so always wait.
+        (self.sleep)(SETTLE_BEFORE_REBOOT);
         // Without a finished sync the last changes could be lost.
         if !self.adb.write(&WriteCommand::Sync).is_ok_and(|o| o.success) {
             return Outcome::Failed;
@@ -270,20 +263,23 @@ impl<'a, R: Runner> Cleaner<'a, R> {
 
         (self.sleep)(REBOOT_FIRST_WAIT);
         let begin = Instant::now();
+        let mut outcome = Outcome::Unconfirmed;
         for _ in 0..REBOOT_POLLS {
             if begin.elapsed() > REBOOT_LIMIT {
                 break;
             }
+            outcome = Outcome::Unconfirmed;
             if matches!(self.adb.connect(), Connection::Connected { .. }) && self.boot_completed() {
-                return match (boot_count, self.boot_count()) {
-                    (Some(old), Some(new)) if new > old => Outcome::Success,
-                    (Some(_), Some(_)) => Outcome::Failed,
-                    _ => Outcome::Unconfirmed,
-                };
+                match (old_count, self.boot_count()) {
+                    (Some(old), Some(new)) if new > old => return Outcome::Success,
+                    // Still shutting down, or it never rebooted. Keep looking.
+                    (Some(_), Some(_)) => outcome = Outcome::Failed,
+                    _ => {}
+                }
             }
             (self.sleep)(REBOOT_POLL);
         }
-        Outcome::Unconfirmed
+        outcome
     }
 
     fn boot_completed(&self) -> bool {

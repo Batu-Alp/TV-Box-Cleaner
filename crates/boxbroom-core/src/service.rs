@@ -180,11 +180,7 @@ impl<R: Runner> Adb<R> {
             optional(self.read(ReadCommand::DisabledPackages))?.map(|t| parse::packages(&t));
         let keyboard = optional(self.read(ReadCommand::Keyboard))?;
         let home = optional(self.read(ReadCommand::HomeApp))?;
-        let roles = keyboard.zip(home).map(|(keyboard, home)| {
-            let mut roles = parse::component_packages(&keyboard);
-            roles.extend(parse::component_packages(&home));
-            roles
-        });
+        let roles = keyboard.zip(home).and_then(|(k, h)| parse::active_roles(&k, &h));
         Ok(Inventory { system, user, disabled, roles })
     }
 

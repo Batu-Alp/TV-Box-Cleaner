@@ -37,6 +37,7 @@ export const store = reactive({
   memoryBusy: false,
   animation: null as AnimationValues | null,
   returned: [] as ReturnedApp[],
+  returnedCheckFailed: false,
   history: null as HistoryList | null,
   /** The action that is running now. */
   running: null as Action["kind"] | null,
@@ -98,12 +99,13 @@ export async function connect(quiet = false) {
   }
 }
 
-/** Extra information for the Status screen. Missing parts are not an error. */
-async function refreshDetails() {
+/** Animation speed, and disabled apps that came back. */
+export async function refreshDetails() {
   const current = session;
   const [animation, returned] = await Promise.allSettled([api.readAnimation(), api.readReturnedApps()]);
   if (current !== session) return;
   store.animation = animation.status === "fulfilled" ? animation.value : null;
+  store.returnedCheckFailed = returned.status === "rejected";
   if (returned.status === "fulfilled") store.returned = returned.value;
 }
 
@@ -119,6 +121,7 @@ export async function saveConnection(host: string, port: number, adbPath: string
   store.memory = null;
   store.animation = null;
   store.returned = [];
+  store.returnedCheckFailed = false;
   void connect();
   return "";
 }

@@ -195,17 +195,6 @@ impl HistoryList {
         }
         expected
     }
-
-    /// When an app was last disabled or enabled, or may have been.
-    pub(crate) fn last_app_change_ms(&self) -> Option<u64> {
-        self.records
-            .iter()
-            .filter(|r| {
-                matches!(r.started.action, Action::DisableApp { .. } | Action::EnableApp { .. })
-            })
-            .map(|r| r.finished.as_ref().map_or(r.started.at_ms, |f| f.at_ms))
-            .max()
-    }
 }
 
 fn ends_mid_line(file: &mut File) -> io::Result<bool> {

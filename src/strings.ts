@@ -119,13 +119,14 @@ export const s = {
     }),
     reboot: {
       title: "Kutu yeniden başlatılsın mı?",
-      text: "TV'de izlenen şey kapanır. Kısa süre önce bir uygulamayı kapattıysan, değişiklik kaybolmasın diye önce 30 saniyeye kadar beklenir.",
+      text: "TV'de izlenen şey kapanır. Son değişiklikler kaybolmasın diye önce 30 saniye beklenir.",
       yes: "Yeniden başlat",
     },
   },
   returned: {
     title: "Kapattığın bazı uygulamalar yeniden açılmış",
     text: "Kutu bunları kendisi açmış olabilir.",
+    checkFailed: "Kapattığın uygulamaların hâlâ kapalı olup olmadığı kontrol edilemedi. Tekrar denemek için Yenile'ye bas.",
     disable: "Tekrar kapat",
     keep: "Açık kalsın",
   },

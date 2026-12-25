@@ -103,3 +103,14 @@ fn animation_scales() {
         assert_eq!(animation_scale(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn unclear_keyboard_or_home_screen_is_unknown() {
+    let home = "com.a.home/.Main\n";
+    assert_eq!(active_roles("com.a.ime/.Ime", home).unwrap().len(), 2);
+    assert_eq!(active_roles("null\n", home).unwrap().len(), 1);
+    assert_eq!(active_roles("something else", home), None);
+    for unclear in ["", "No activity found", "android/com.android.internal.app.ResolverActivity"] {
+        assert_eq!(active_roles("com.a.ime/.Ime", unclear), None, "{unclear}");
+    }
+}

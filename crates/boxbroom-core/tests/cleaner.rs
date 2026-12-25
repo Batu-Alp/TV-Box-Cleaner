@@ -24,6 +24,10 @@ struct State {
     disabled: BTreeSet<String>,
     animation: [String; 3],
     boot_count: u32,
+    /// How often the old count is still seen after a reboot was sent.
+    slow_shutdown: u32,
+    rebooting: bool,
+    home: &'static str,
     free_kb: u64,
     /// Commands the box ignores while claiming success.
     ignores_changes: bool,
@@ -80,11 +84,17 @@ impl Runner for &FakeBox {
             ["pm", "list", .., "-3"] => return ok(list(&s.user)),
             ["pm", "list", .., "-d"] => return ok(list(&s.disabled)),
             ["settings", "get", "secure", _] => return ok("com.example.keyboard/.Ime\n".into()),
-            ["settings", "get", "global", "boot_count"] => return ok(s.boot_count.to_string()),
-            ["settings", "get", "global", key] => return ok(s.animation[animation(key)].clone()),
-            ["cmd", "package", "resolve-activity", ..] => {
-                return ok("com.example.home/.Main\n".into())
+            ["settings", "get", "global", "boot_count"] => {
+                if s.rebooting && s.slow_shutdown > 0 {
+                    s.slow_shutdown -= 1;
+                } else if s.rebooting {
+                    s.rebooting = false;
+                    s.boot_count += 1;
+                }
+                return ok(s.boot_count.to_string());
             }
+            ["settings", "get", "global", key] => return ok(s.animation[animation(key)].clone()),
+            ["cmd", "package", "resolve-activity", ..] => return ok(s.home.into()),
             _ => {}
         }
         s.changes.push(command.to_string());
@@ -114,7 +124,7 @@ impl Runner for &FakeBox {
                 return Ok(Output { success, ..Output::default() });
             }
             ["reboot"] => {
-                s.boot_count += 1;
+                s.rebooting = true;
                 for app in std::mem::take(&mut s.returns_on_reboot) {
                     s.disabled.remove(&app);
                 }
@@ -141,6 +151,9 @@ impl Bench {
             disabled: set(&[]),
             animation: ["1.0".into(), "null".into(), "1".into()],
             boot_count: 7,
+            slow_shutdown: 0,
+            rebooting: false,
+            home: "com.example.home/.Main\n",
             free_kb: 1_000_000,
             ignores_changes: false,
             dies_after_change: false,
@@ -405,4 +418,34 @@ fn history_survives_an_interrupted_write() {
     assert_eq!((history.records.len(), history.unreadable_lines), (2, 1));
     assert_eq!(history.records[0].finished, None);
     assert!(history.records[1].succeeded());
+}
+
+#[test]
+fn reboot_always_waits_even_without_history() {
+    let bench = Bench::new();
+    let record = bench.with(|c| c.run(Action::Reboot, Some(Confirmation::Reboot))).unwrap();
+    assert!(record.succeeded());
+    assert_eq!(bench.waits.borrow()[0], Duration::from_secs(30));
+}
+
+#[test]
+fn slow_shutdown_is_not_mistaken_for_a_failed_reboot() {
+    let bench = Bench::new();
+    bench.state().slow_shutdown = 3;
+    let record = bench.with(|c| c.run(Action::Reboot, Some(Confirmation::Reboot))).unwrap();
+    assert!(record.succeeded());
+}
+
+#[test]
+fn cache_clearing_without_a_new_reading_is_unconfirmed() {
+    let bench = Bench::new();
+    bench.state().dies_after_change = true;
+    assert_eq!(bench.outcome(Action::ClearCaches), Outcome::Unconfirmed);
+}
+
+#[test]
+fn nothing_is_disabled_while_the_home_screen_is_unclear() {
+    let bench = Bench::new();
+    bench.state().home = "No activity found\n";
+    bench.assert_refused(disable(GAME), Refusal::Blocked(Block::Unverified));
 }
