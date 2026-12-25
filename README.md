@@ -5,7 +5,8 @@ The interface is in Turkish and English.
 
 ![Status screen](docs/status.png)
 
-> Early version. It has been tested against a simulated box, not yet on a real one.
+> Early version. Reading has been checked on the real box, the cleaning steps so far only on a
+> simulated one.
 > The app refuses to work with any other model.
 
 ## What it does

@@ -82,6 +82,7 @@ pub fn data_usage(text: &str) -> Option<Usage> {
 #[serde(rename_all = "camelCase")]
 pub struct AppStorage {
     pub app_bytes: u64,
+    /// Without the cache.
     pub data_bytes: u64,
     pub cache_bytes: u64,
 }
@@ -105,6 +106,8 @@ pub fn diskstats(text: &str) -> Option<BTreeMap<String, AppStorage>> {
         if let (Some(app_bytes), Some(data_bytes), Some(cache_bytes)) =
             (size(&app), size(&data), size(&cache))
         {
+            // Android counts the cache as part of the data.
+            let data_bytes = data_bytes.saturating_sub(cache_bytes);
             result.insert(name, AppStorage { app_bytes, data_bytes, cache_bytes });
         }
     }
