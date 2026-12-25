@@ -8,16 +8,13 @@ use serde::Serialize;
 use crate::adb::{Adb, AdbError, HostCommand, ReadCommand, Runner};
 use crate::names::display_name;
 use crate::parse::{self, AppStorage, DeviceState, Usage};
+use crate::policy::{self, Block, Inventory};
 use crate::settings::Settings;
 
 pub const EXPECTED_MODEL: &str = "MiTV-AFKR0";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(
-    tag = "state",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Connection {
     AdbMissing,
     Unreachable,
@@ -49,6 +46,9 @@ pub struct App {
     pub enabled: Option<bool>,
     pub storage: Option<AppStorage>,
     pub in_use: bool,
+    /// Why the app cannot be disabled or uninstalled, apart from being in use.
+    pub disable_block: Option<Block>,
+    pub uninstall_block: Option<Block>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -66,10 +66,8 @@ pub struct AppMemory {
     pub read_at_ms: u64,
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Turns an unreadable value into `None`, but reports a lost connection.
@@ -151,6 +149,28 @@ impl<R: Runner> Adb<R> {
     }
 
     pub fn apps(&self, settings: &Settings) -> Result<AppList, AdbError> {
+        let inventory = self.inventory()?;
+        let sizes =
+            optional_if_slow(self.read(ReadCommand::DiskStats))?.and_then(|t| parse::diskstats(&t));
+        let apps = inventory
+            .system
+            .union(&inventory.user)
+            .map(|package| App {
+                name: display_name(package).to_string(),
+                system: inventory.system.contains(package),
+                enabled: inventory.disabled.as_ref().map(|d| !d.contains(package)),
+                storage: sizes.as_ref().and_then(|s| s.get(package).copied()),
+                in_use: settings.is_in_use(package),
+                disable_block: policy::disable_block(package, &inventory),
+                uninstall_block: policy::uninstall_block(package, &inventory),
+                package: package.clone(),
+            })
+            .collect();
+        Ok(AppList { apps, read_at_ms: now_ms() })
+    }
+
+    /// Everything the safety rules need to know about the installed apps.
+    pub fn inventory(&self) -> Result<Inventory, AdbError> {
         let system = parse::packages(&self.read(ReadCommand::SystemPackages)?);
         let user = parse::packages(&self.read(ReadCommand::UserPackages)?);
         if system.is_empty() {
@@ -158,24 +178,10 @@ impl<R: Runner> Adb<R> {
         }
         let disabled =
             optional(self.read(ReadCommand::DisabledPackages))?.map(|t| parse::packages(&t));
-        let sizes =
-            optional_if_slow(self.read(ReadCommand::DiskStats))?.and_then(|t| parse::diskstats(&t));
-
-        let apps = system
-            .union(&user)
-            .map(|package| App {
-                name: display_name(package).to_string(),
-                system: system.contains(package),
-                enabled: disabled.as_ref().map(|d| !d.contains(package)),
-                storage: sizes.as_ref().and_then(|s| s.get(package).copied()),
-                in_use: settings.is_in_use(package),
-                package: package.clone(),
-            })
-            .collect();
-        Ok(AppList {
-            apps,
-            read_at_ms: now_ms(),
-        })
+        let keyboard = optional(self.read(ReadCommand::Keyboard))?;
+        let home = optional(self.read(ReadCommand::HomeApp))?;
+        let roles = keyboard.zip(home).and_then(|(k, h)| parse::active_roles(&k, &h));
+        Ok(Inventory { system, user, disabled, roles })
     }
 
     pub fn app_memory(&self) -> Result<AppMemory, AdbError> {

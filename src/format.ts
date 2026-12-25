@@ -10,3 +10,7 @@ export function formatBytes(bytes: number): string {
 export function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString("tr-TR");
 }
+
+export function formatDateTime(ms: number): string {
+  return new Date(ms).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" });
+}

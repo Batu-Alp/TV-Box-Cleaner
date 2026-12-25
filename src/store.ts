@@ -1,18 +1,27 @@
 import { reactive } from "vue";
 import {
   api,
+  type Action,
+  type AnimationValues,
   type App,
   type AppMemory,
+  type Confirmation,
   type Connection,
   type ErrorKind,
+  type HistoryList,
+  type HistoryRecord,
+  type ReturnedApp,
   type Settings,
   type Status,
   type Theme,
 } from "./api";
+import { formatBytes } from "./format";
 import { s } from "./strings";
 
 export type LinkState = Connection["state"] | "idle" | "connecting" | "lost";
 
+/** Changes smaller than this are normal background noise. */
+const NOTICEABLE_BYTES = 1024 ** 2;
 const APPROVAL_POLL_MS = 4000;
 
 export const store = reactive({
@@ -26,6 +35,13 @@ export const store = reactive({
   appsBusy: false,
   memory: null as AppMemory | null,
   memoryBusy: false,
+  animation: null as AnimationValues | null,
+  returned: [] as ReturnedApp[],
+  returnedCheckFailed: false,
+  history: null as HistoryList | null,
+  /** The action that is running now. */
+  running: null as Action["kind"] | null,
+  notice: null as { text: string; good: boolean } | null,
   error: "",
 });
 
@@ -34,7 +50,9 @@ let pollTimer: number | undefined;
 let session = 0;
 
 function errorKind(error: unknown): ErrorKind {
-  return typeof error === "string" && error in s.errors ? (error as ErrorKind) : "failed";
+  // Refusals with a detail arrive as { blocked: "reason" }.
+  const kind = typeof error === "object" && error ? Object.values(error)[0] : error;
+  return typeof kind === "string" && kind in s.errors ? (kind as ErrorKind) : "failed";
 }
 
 function applyTheme(theme: Theme) {
@@ -76,7 +94,19 @@ export async function connect(quiet = false) {
   if (store.link === "unauthorized") {
     pollTimer = window.setTimeout(() => void connect(true), APPROVAL_POLL_MS);
   }
-  if (store.link === "connected") await refreshStatus();
+  if (store.link === "connected") {
+    await Promise.all([refreshStatus(), refreshDetails()]);
+  }
+}
+
+/** Animation speed, and disabled apps that came back. */
+export async function refreshDetails() {
+  const current = session;
+  const [animation, returned] = await Promise.allSettled([api.readAnimation(), api.readReturnedApps()]);
+  if (current !== session) return;
+  store.animation = animation.status === "fulfilled" ? animation.value : null;
+  store.returnedCheckFailed = returned.status === "rejected";
+  if (returned.status === "fulfilled") store.returned = returned.value;
 }
 
 /** Returns an error text, or an empty string when it worked. */
@@ -89,12 +119,15 @@ export async function saveConnection(host: string, port: number, adbPath: string
   store.status = null;
   store.apps = null;
   store.memory = null;
+  store.animation = null;
+  store.returned = [];
+  store.returnedCheckFailed = false;
   void connect();
   return "";
 }
 
 export async function refreshStatus() {
-  if (store.statusBusy) return;
+  if (store.statusBusy || store.running) return;
   const current = session;
   store.statusBusy = true;
   store.error = "";
@@ -109,7 +142,7 @@ export async function refreshStatus() {
 }
 
 export async function refreshApps() {
-  if (store.appsBusy || store.memoryBusy) return;
+  if (store.appsBusy || store.memoryBusy || store.running) return;
   const current = session;
   store.appsBusy = true;
   store.error = "";
@@ -160,4 +193,75 @@ export async function setTheme(theme: Theme) {
   } catch (error) {
     store.error = s.errors[errorKind(error)];
   }
+}
+
+export async function refreshHistory() {
+  try {
+    store.history = await api.readHistory();
+  } catch (error) {
+    store.error = s.errors[errorKind(error)];
+  }
+}
+
+export function describe(record: HistoryRecord): string {
+  const texts =
+    record.finished?.outcome === "success" ? s.history.actions : s.history.attempts;
+  return texts[record.action.kind](record.appName ?? "");
+}
+
+function resultNotice(record: HistoryRecord) {
+  const { finished, before, action } = record;
+  const parts = [`${describe(record)}.`];
+  if (finished?.outcome === "success") {
+    const was = before.freeStorageBytes;
+    const is = finished.after.freeStorageBytes;
+    if ((action.kind === "clearCaches" || action.kind === "uninstall") && was !== null && is !== null) {
+      const freed = is - was;
+      if (freed >= NOTICEABLE_BYTES) parts.push(s.history.freed(formatBytes(freed)));
+      else if (action.kind === "clearCaches") parts.push(s.history.nothingFreed);
+    }
+    return { text: parts.join(" "), good: true };
+  }
+  parts.push(finished?.outcome === "failed" ? s.history.failedText : s.history.unconfirmedText);
+  return { text: parts.join(" "), good: false };
+}
+
+/** Shows a confirmed change at once. The full refresh takes a while. */
+function applyToList({ action, finished }: HistoryRecord) {
+  if (!store.apps || finished?.outcome !== "success") return;
+  if (action.kind === "uninstall") {
+    store.apps = store.apps.filter((app) => app.package !== action.package);
+  } else if (action.kind === "disableApp" || action.kind === "enableApp") {
+    const app = store.apps.find((app) => app.package === action.package);
+    if (app) app.enabled = action.kind === "enableApp";
+  }
+}
+
+async function change(kind: Action["kind"], work: () => Promise<HistoryRecord>) {
+  if (store.running) return;
+  store.running = kind;
+  store.error = "";
+  store.notice = null;
+  try {
+    const record = await work();
+    applyToList(record);
+    store.notice = resultNotice(record);
+  } catch (error) {
+    report(error);
+  } finally {
+    store.running = null;
+  }
+  void refreshHistory();
+  // The connection was replaced by a reboot, so check it again.
+  if (kind === "reboot") await connect();
+  else if (store.link === "connected") await Promise.all([refreshStatus(), refreshDetails()]);
+  if (store.apps && store.link === "connected") await refreshApps();
+}
+
+export function runAction(action: Action, confirmation: Confirmation | null = null) {
+  return change(action.kind, () => api.runAction(action, confirmation));
+}
+
+export function undo(record: HistoryRecord) {
+  return change(record.action.kind, () => api.undoAction(record.id));
 }

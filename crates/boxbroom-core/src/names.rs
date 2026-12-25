@@ -27,8 +27,5 @@ const NAMES: &[(&str, &str)] = &[
 
 /// Falls back to the package name.
 pub fn display_name(package: &str) -> &str {
-    NAMES
-        .iter()
-        .find(|(known, _)| *known == package)
-        .map_or(package, |(_, name)| name)
+    NAMES.iter().find(|(known, _)| *known == package).map_or(package, |(_, name)| name)
 }
