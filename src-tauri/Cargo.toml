@@ -1,0 +1,13 @@
+[package]
+name = "tv-box-cleaner"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+boxbroom-core = { path = "../crates/boxbroom-core" }
+serde.workspace = true
+tauri = { version = "2", features = [] }
