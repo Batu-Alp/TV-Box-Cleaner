@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import type { Theme } from "./api";
-import { setTheme, start, store } from "./store";
+import { start, store } from "./store";
 import { s } from "./strings";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
 import AppsView from "./views/AppsView.vue";
+import AssistantView from "./views/AssistantView.vue";
 import HistoryView from "./views/HistoryView.vue";
+import SettingsView from "./views/SettingsView.vue";
 import StatusView from "./views/StatusView.vue";
 
-const views = { status: StatusView, apps: AppsView, history: HistoryView };
+const mainViews = { status: StatusView, apps: AppsView, assistant: AssistantView, history: HistoryView };
+const views = { ...mainViews, settings: SettingsView };
 type View = keyof typeof views;
 const view = ref<View>("status");
-const themes: Theme[] = ["system", "light", "dark"];
 
 onMounted(async () => {
   try {
@@ -27,7 +28,7 @@ onMounted(async () => {
     <h1 class="brand">{{ s.appName }}</h1>
     <nav>
       <button
-        v-for="(_, key) in views"
+        v-for="(_, key) in mainViews"
         :key="key"
         class="nav-item"
         :aria-current="view === key ? 'page' : undefined"
@@ -36,15 +37,18 @@ onMounted(async () => {
         {{ s.nav[key] }}
       </button>
     </nav>
-    <label class="theme">
-      <span>{{ s.theme.label }}</span>
-      <select
-        :value="store.settings?.theme ?? 'system'"
-        @change="setTheme(($event.target as HTMLSelectElement).value as Theme)"
-      >
-        <option v-for="theme in themes" :key="theme" :value="theme">{{ s.theme[theme] }}</option>
-      </select>
-    </label>
+    <button
+      class="nav-item settings-item"
+      :aria-current="view === 'settings' ? 'page' : undefined"
+      @click="view = 'settings'"
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true">
+        <circle cx="12" cy="12" r="6.5" stroke-width="2" />
+        <circle cx="12" cy="12" r="9" stroke-width="3" stroke-dasharray="3.5 3.57" />
+        <circle cx="12" cy="12" r="2" stroke-width="2" />
+      </svg>
+      {{ s.nav.settings }}
+    </button>
   </aside>
   <main>
     <p v-if="store.error" class="alert" role="alert">{{ store.error }}</p>

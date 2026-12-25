@@ -1,10 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod tool_server;
 
 use tauri::Manager;
 
 fn main() {
+    // Claude Code starts this program again as its tool server.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == "--mcp") {
+        if let Some(data_dir) = args.next() {
+            let _ = tool_server::run(data_dir.into());
+        }
+        return;
+    }
+
     tauri::Builder::default()
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("settings.json");
@@ -25,7 +35,16 @@ fn main() {
             commands::read_animation,
             commands::read_returned_apps,
             commands::read_history,
+            commands::assistant_ready,
+            commands::assistant_send,
+            commands::assistant_stop,
+            commands::assistant_reset,
         ])
-        .run(tauri::generate_context!())
-        .expect("the app window could not be opened");
+        .build(tauri::generate_context!())
+        .expect("the app window could not be opened")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<commands::AppState>().stop_assistant();
+            }
+        });
 }

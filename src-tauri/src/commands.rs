@@ -7,12 +7,16 @@ use std::thread;
 
 use boxbroom_core::action::{Action, AnimationValues, Confirmation};
 use boxbroom_core::adb::{Adb, AdbError, ProcessRunner, Target};
+use boxbroom_core::assistant::{
+    find_claude, Assistant, AssistantError, Event, StopHandle, INSPECT_MESSAGE,
+};
 use boxbroom_core::cleaner::{Cleaner, Refusal};
 use boxbroom_core::history::{History, HistoryList, Record};
 use boxbroom_core::names::display_name;
 use boxbroom_core::service::{AppList, AppMemory, Connection, Status};
 use boxbroom_core::settings::{Settings, Theme};
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::State;
 
 /// The UI turns each kind into a plain sentence.
@@ -31,6 +35,14 @@ pub enum CommandError {
     Busy,
     #[serde(untagged)]
     Refused(Refusal),
+    #[serde(untagged)]
+    Assistant(AssistantError),
+}
+
+impl From<AssistantError> for CommandError {
+    fn from(error: AssistantError) -> Self {
+        Self::Assistant(error)
+    }
 }
 
 impl From<Refusal> for CommandError {
@@ -62,13 +74,36 @@ pub struct AppState {
     history: History,
     /// Held while an action runs, so that actions never overlap.
     action: Arc<Mutex<()>>,
+    /// Held while an answer is written. Contains the session to continue.
+    session: Arc<Mutex<Option<String>>>,
+    stop: Arc<StopHandle>,
 }
 
 impl AppState {
     pub fn load(path: PathBuf) -> io::Result<Self> {
         let settings = Mutex::new(Settings::load(&path)?);
         let history = History::new(path.with_file_name("history.jsonl"));
-        Ok(Self { path, settings, history, action: Arc::default() })
+        Ok(Self {
+            path,
+            settings,
+            history,
+            action: Arc::default(),
+            session: Arc::default(),
+            stop: Arc::default(),
+        })
+    }
+
+    pub fn stop_assistant(&self) {
+        self.stop.stop();
+    }
+
+    fn assistant(&self) -> CommandResult<Assistant> {
+        let failed = CommandError::Assistant(AssistantError::AssistantFailed);
+        Ok(Assistant {
+            claude: find_claude().ok_or(AssistantError::ClaudeMissing)?,
+            server: std::env::current_exe().map_err(|_| failed)?,
+            data_dir: self.path.parent().ok_or(failed)?.to_path_buf(),
+        })
     }
 
     fn settings(&self) -> Settings {
@@ -236,4 +271,53 @@ pub fn read_history(state: State<'_, AppState>) -> CommandResult<HistoryList> {
 pub struct ReturnedApp {
     package: String,
     name: String,
+}
+
+#[tauri::command]
+pub async fn assistant_ready(state: State<'_, AppState>) -> CommandResult<()> {
+    let assistant = state.assistant()?;
+    tauri::async_runtime::spawn_blocking(move || Ok(assistant.check_ready()?))
+        .await
+        .unwrap_or(Err(CommandError::Failed))
+}
+
+/// Without a message the assistant inspects the box.
+#[tauri::command]
+pub async fn assistant_send(
+    state: State<'_, AppState>,
+    message: Option<String>,
+    on_event: Channel<Event>,
+) -> CommandResult<()> {
+    let assistant = state.assistant()?;
+    let (session, stop) = (state.session.clone(), state.stop.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut session = match session.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(CommandError::Busy),
+        };
+        let message = message.as_deref().unwrap_or(INSPECT_MESSAGE);
+        let next = assistant.send(message, session.as_deref(), &stop, |event| {
+            // The window may be closing.
+            let _ = on_event.send(event);
+        })?;
+        *session = Some(next);
+        Ok(())
+    })
+    .await
+    .unwrap_or(Err(CommandError::Failed))
+}
+
+#[tauri::command]
+pub async fn assistant_stop(state: State<'_, AppState>) -> CommandResult<()> {
+    let stop = state.stop.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || stop.stop()).await;
+    Ok(())
+}
+
+/// Starts a new conversation.
+#[tauri::command]
+pub fn assistant_reset(state: State<'_, AppState>) -> CommandResult<()> {
+    *state.session.try_lock().map_err(|_| CommandError::Busy)? = None;
+    Ok(())
 }

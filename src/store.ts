@@ -49,7 +49,7 @@ let pollTimer: number | undefined;
 /** Grows with every new connection, so late answers from an old one are dropped. */
 let session = 0;
 
-function errorKind(error: unknown): ErrorKind {
+export function errorKind(error: unknown): ErrorKind {
   // Refusals with a detail arrive as { blocked: "reason" }.
   const kind = typeof error === "object" && error ? Object.values(error)[0] : error;
   return typeof kind === "string" && kind in s.errors ? (kind as ErrorKind) : "failed";
@@ -209,7 +209,7 @@ export function describe(record: HistoryRecord): string {
   return texts[record.action.kind](record.appName ?? "");
 }
 
-function resultNotice(record: HistoryRecord) {
+export function resultNotice(record: HistoryRecord) {
   const { finished, before, action } = record;
   const parts = [`${describe(record)}.`];
   if (finished?.outcome === "success") {
@@ -237,13 +237,15 @@ function applyToList({ action, finished }: HistoryRecord) {
   }
 }
 
+/** Returns the finished record, or `null` when the action was refused. */
 async function change(kind: Action["kind"], work: () => Promise<HistoryRecord>) {
-  if (store.running) return;
+  if (store.running) return null;
+  let record: HistoryRecord | null = null;
   store.running = kind;
   store.error = "";
   store.notice = null;
   try {
-    const record = await work();
+    record = await work();
     applyToList(record);
     store.notice = resultNotice(record);
   } catch (error) {
@@ -251,6 +253,12 @@ async function change(kind: Action["kind"], work: () => Promise<HistoryRecord>) 
   } finally {
     store.running = null;
   }
+  // A refresh would wipe the reason of a refusal, and nothing changed anyway.
+  if (record) void refreshAfter(kind);
+  return record;
+}
+
+async function refreshAfter(kind: Action["kind"]) {
   void refreshHistory();
   // The connection was replaced by a reboot, so check it again.
   if (kind === "reboot") await connect();

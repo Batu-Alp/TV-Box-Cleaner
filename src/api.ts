@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type Theme = "system" | "light" | "dark";
 
@@ -98,6 +98,27 @@ export interface AppMemory {
   readAtMs: number;
 }
 
+export interface Proposal {
+  action: Action;
+  appName: string | null;
+  reason: string;
+  expectedEffect: string;
+  risk: "low" | "medium" | "high";
+  riskNote: string;
+}
+
+export type ToolName =
+  | "get_status"
+  | "list_apps"
+  | "get_app_details"
+  | "get_history"
+  | "propose_action";
+
+export type AssistantEvent =
+  | { type: "tool"; name: ToolName }
+  | { type: "text"; text: string }
+  | { type: "proposal"; id: string; proposal: Proposal };
+
 export type ErrorKind =
   | "invalidAddress"
   | "invalidPackage"
@@ -116,6 +137,13 @@ export type ErrorKind =
   | "stateUnknown"
   | "cannotUndo"
   | "historyFailed"
+  | "claudeMissing"
+  | "signedOut"
+  | "limitReached"
+  | "toolsUnavailable"
+  | "invalidMessage"
+  | "stopped"
+  | "assistantFailed"
   | Block;
 
 export const api = {
@@ -134,5 +162,11 @@ export const api = {
   undoAction: (id: number) => invoke<HistoryRecord>("undo_action", { id }),
   readAnimation: () => invoke<AnimationValues>("read_animation"),
   readReturnedApps: () => invoke<ReturnedApp[]>("read_returned_apps"),
+  assistantReady: () => invoke<void>("assistant_ready"),
+  /** Without a message the assistant inspects the box. */
+  assistantSend: (message: string | null, onEvent: (event: AssistantEvent) => void) =>
+    invoke<void>("assistant_send", { message, onEvent: new Channel<AssistantEvent>(onEvent) }),
+  assistantStop: () => invoke<void>("assistant_stop"),
+  assistantReset: () => invoke<void>("assistant_reset"),
   readHistory: () => invoke<HistoryList>("read_history"),
 };
