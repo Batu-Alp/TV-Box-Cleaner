@@ -10,13 +10,14 @@ import {
   type ErrorKind,
   type HistoryList,
   type HistoryRecord,
+  type Language,
   type ReturnedApp,
   type Settings,
   type Status,
   type Theme,
 } from "./api";
 import { formatBytes } from "./format";
-import { s } from "./strings";
+import { applyLanguage, s } from "./strings";
 
 export type LinkState = Connection["state"] | "idle" | "connecting" | "lost";
 
@@ -49,15 +50,14 @@ let pollTimer: number | undefined;
 /** Grows with every new connection, so late answers from an old one are dropped. */
 let session = 0;
 
-function errorKind(error: unknown): ErrorKind {
+export function errorKind(error: unknown): ErrorKind {
   // Refusals with a detail arrive as { blocked: "reason" }.
   const kind = typeof error === "object" && error ? Object.values(error)[0] : error;
   return typeof kind === "string" && kind in s.errors ? (kind as ErrorKind) : "failed";
 }
 
 function applyTheme(theme: Theme) {
-  if (theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.theme = theme;
 }
 
 /** Shows the error and updates the connection when the box is gone. */
@@ -72,6 +72,7 @@ function report(error: unknown) {
 export async function start() {
   store.settings = await api.getSettings();
   applyTheme(store.settings.theme);
+  applyLanguage(store.settings.language);
   if (store.settings.host) await connect();
 }
 
@@ -186,6 +187,18 @@ export async function setInUse(app: App, inUse: boolean) {
   }
 }
 
+export async function setLanguage(language: Language) {
+  try {
+    store.settings = await api.setLanguage(language);
+    applyLanguage(language);
+    // These are finished sentences in the old language.
+    store.notice = null;
+    store.error = "";
+  } catch (error) {
+    store.error = s.errors[errorKind(error)];
+  }
+}
+
 export async function setTheme(theme: Theme) {
   try {
     store.settings = await api.setTheme(theme);
@@ -209,7 +222,7 @@ export function describe(record: HistoryRecord): string {
   return texts[record.action.kind](record.appName ?? "");
 }
 
-function resultNotice(record: HistoryRecord) {
+export function resultNotice(record: HistoryRecord) {
   const { finished, before, action } = record;
   const parts = [`${describe(record)}.`];
   if (finished?.outcome === "success") {
@@ -237,13 +250,15 @@ function applyToList({ action, finished }: HistoryRecord) {
   }
 }
 
+/** Returns the finished record, or `null` when the action was refused. */
 async function change(kind: Action["kind"], work: () => Promise<HistoryRecord>) {
-  if (store.running) return;
+  if (store.running) return null;
+  let record: HistoryRecord | null = null;
   store.running = kind;
   store.error = "";
   store.notice = null;
   try {
-    const record = await work();
+    record = await work();
     applyToList(record);
     store.notice = resultNotice(record);
   } catch (error) {
@@ -251,6 +266,12 @@ async function change(kind: Action["kind"], work: () => Promise<HistoryRecord>) 
   } finally {
     store.running = null;
   }
+  // A refresh would wipe the reason of a refusal, and nothing changed anyway.
+  if (record) void refreshAfter(kind);
+  return record;
+}
+
+async function refreshAfter(kind: Action["kind"]) {
   void refreshHistory();
   // The connection was replaced by a reboot, so check it again.
   if (kind === "reboot") await connect();

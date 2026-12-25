@@ -13,9 +13,18 @@ use crate::apps::{is_valid_package_name, IN_USE_BY_DEFAULT};
 #[serde(rename_all = "camelCase")]
 pub enum Theme {
     #[default]
-    System,
+    // Older settings files can still contain "system".
+    #[serde(alias = "system")]
     Light,
     Dark,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Language {
+    #[default]
+    Tr,
+    En,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +34,7 @@ pub struct Settings {
     pub port: u16,
     pub adb_path: PathBuf,
     pub theme: Theme,
+    pub language: Language,
     /// Only the user's own choices. Everything else follows the defaults.
     pub in_use: BTreeMap<String, bool>,
 }
@@ -36,6 +46,7 @@ impl Default for Settings {
             port: 5555,
             adb_path: PathBuf::from(r"E:\tools\platform-tools\adb.exe"),
             theme: Theme::default(),
+            language: Language::default(),
             in_use: BTreeMap::new(),
         }
     }
@@ -107,6 +118,16 @@ mod tests {
         assert_eq!(loaded, settings);
         assert!(!loaded.is_in_use("com.wbd.stream"));
         assert!(loaded.is_in_use("com.example.game"));
+    }
+
+    #[test]
+    fn older_settings_are_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"host":"tv","theme":"system","inUse":{"com.a.b":true}}"#).unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert_eq!((settings.theme, settings.language), (Theme::Light, Language::Tr));
+        assert!(settings.is_in_use("com.a.b"));
     }
 
     #[test]

@@ -30,24 +30,6 @@
   --bad: #ee8b80;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --bg: #131817;
-    --surface: #1c2321;
-    --text: #e7edeb;
-    --muted: #9eaca8;
-    --line: #2e3835;
-    --control-line: #71807b;
-    --accent: #6cc5b4;
-    --on-accent: #0d2520;
-    --accent-soft: #203a35;
-    --warn: #f0bd74;
-    --warn-soft: #382c1a;
-    --bad: #ee8b80;
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -155,17 +137,11 @@ nav {
   font-weight: 600;
 }
 
-.theme {
-  display: grid;
-  gap: 4px;
+.settings-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-top: auto;
-  padding: 0 12px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.theme select {
-  color: var(--text);
 }
 
 main {
@@ -208,6 +184,107 @@ main > * {
   border-radius: 8px;
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+.chat {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Keeps the last line above the sticky composer. */
+.chat-end {
+  scroll-margin-bottom: 140px;
+}
+
+.bubble {
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bubble[data-from="user"] {
+  align-self: flex-end;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.progress .dot {
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.proposal {
+  display: grid;
+  max-width: 640px;
+  padding: 16px 20px;
+}
+
+.proposal h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.proposal dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 12px 0 16px;
+}
+
+.proposal dt {
+  color: var(--muted);
+}
+
+.proposal dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.proposal .notice,
+.proposal .alert {
+  margin-bottom: 12px;
+}
+
+.badge[data-risk="medium"],
+.badge[data-risk="high"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.composer {
+  position: sticky;
+  bottom: -28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 0 -32px -28px;
+  padding: 12px 32px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.composer textarea {
+  padding: 8px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+
+.composer small {
+  grid-column: 1 / -1;
 }
 
 .notice {

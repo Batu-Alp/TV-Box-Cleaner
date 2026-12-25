@@ -45,6 +45,14 @@ impl From<AdbError> for Refusal {
     }
 }
 
+/// What was read from the box before an action.
+#[derive(Default)]
+struct Prepared {
+    previous_animation: Option<AnimationValues>,
+    disabled_before: BTreeSet<String>,
+    boot_count: Option<u64>,
+}
+
 pub struct Cleaner<'a, R: Runner> {
     adb: &'a Adb<R>,
     settings: &'a Settings,
@@ -113,37 +121,7 @@ impl<'a, R: Runner> Cleaner<'a, R> {
         undo_of: Option<u64>,
     ) -> Result<Record, Refusal> {
         check_confirmation(&action, confirmation.as_ref())?;
-        if self.adb.read(ReadCommand::Model)?.trim() != EXPECTED_MODEL {
-            return Err(Refusal::WrongDevice);
-        }
-
-        let mut previous_animation = None;
-        let mut disabled_before = BTreeSet::new();
-        let mut boot_count = None;
-        match &action {
-            Action::ClearCaches => {}
-            Action::SetAnimation { values } => {
-                if !values.iter().flatten().all(|v| parse::is_valid_animation_scale(*v)) {
-                    return Err(Refusal::InvalidValue);
-                }
-                let current = self.animation()?;
-                if current == *values {
-                    return Err(Refusal::AlreadyDone);
-                }
-                previous_animation = Some(current);
-            }
-            Action::Reboot => {
-                disabled_before = self.adb.inventory()?.disabled.ok_or(Refusal::StateUnknown)?;
-                boot_count = self.boot_count();
-            }
-            Action::DisableApp { package }
-            | Action::EnableApp { package }
-            | Action::KeepEnabled { package }
-            | Action::Uninstall { package } => {
-                let inventory = self.adb.inventory()?;
-                self.check_app(&action, package, &inventory)?;
-            }
-        }
+        let Prepared { previous_animation, disabled_before, boot_count } = self.prepare(&action)?;
 
         let before = self.snapshot();
         let started_ms = now_ms();
@@ -166,6 +144,43 @@ impl<'a, R: Runner> Cleaner<'a, R> {
 
         let list = self.history.read().map_err(|_| Refusal::HistoryFailed)?;
         list.records.into_iter().rev().find(|r| r.started.id == id).ok_or(Refusal::HistoryFailed)
+    }
+
+    /// Applies every rule except the confirmation, without changing anything.
+    pub fn check(&self, action: &Action) -> Result<(), Refusal> {
+        self.prepare(action).map(|_| ())
+    }
+
+    fn prepare(&self, action: &Action) -> Result<Prepared, Refusal> {
+        if self.adb.read(ReadCommand::Model)?.trim() != EXPECTED_MODEL {
+            return Err(Refusal::WrongDevice);
+        }
+        let mut prepared = Prepared::default();
+        match action {
+            Action::ClearCaches => {}
+            Action::SetAnimation { values } => {
+                if !values.iter().flatten().all(|v| parse::is_valid_animation_scale(*v)) {
+                    return Err(Refusal::InvalidValue);
+                }
+                let current = self.animation()?;
+                if current == *values {
+                    return Err(Refusal::AlreadyDone);
+                }
+                prepared.previous_animation = Some(current);
+            }
+            Action::Reboot => {
+                prepared.disabled_before =
+                    self.adb.inventory()?.disabled.ok_or(Refusal::StateUnknown)?;
+                prepared.boot_count = self.boot_count();
+            }
+            Action::DisableApp { package }
+            | Action::EnableApp { package }
+            | Action::KeepEnabled { package }
+            | Action::Uninstall { package } => {
+                self.check_app(action, package, &self.adb.inventory()?)?;
+            }
+        }
+        Ok(prepared)
     }
 
     fn next_id(&self, now: u64) -> Result<u64, Refusal> {
