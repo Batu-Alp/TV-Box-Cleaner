@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+.env*
+.vscode/
+.idea/
+
+# Raw device output must never be committed
+/captures/
