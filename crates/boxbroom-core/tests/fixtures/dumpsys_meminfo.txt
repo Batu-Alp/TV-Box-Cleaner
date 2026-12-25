@@ -1,0 +1,15 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 1000000 Realtime: 1000000
+
+Total PSS by process:
+    181,204K: system (pid 1000)
+    120,000K: com.google.android.tvlauncher (pid 1001 / activities)
+     90,000K: com.wbd.stream (pid 1002)                              (   12,000K in swap)
+     10,000K: com.wbd.stream:player (pid 1003)
+        512K: logd (pid 1004)
+
+Total PSS by OOM adjustment:
+    300,000K: Native
+        300,000K: com.wbd.stream (pid 1002)
+
+Total RAM: 2,015,232K (status normal)

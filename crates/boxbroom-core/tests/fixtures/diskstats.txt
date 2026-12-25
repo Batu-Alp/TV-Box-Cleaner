@@ -1,0 +1,19 @@
+Latency: 2ms [512B Data Write]
+Recent Disk Write Speed (kB/s) = 10240
+Data-Free: 1210368K / 4503552K total = 26% free
+Cache-Free: 1210368K / 4503552K total = 26% free
+System-Free: 0K / 1572864K total = 0% free
+File-based Encryption: true
+App Size: 471859200
+App Data Size: 62914560
+App Cache Size: 157286400
+Photos Size: 0
+Videos Size: 0
+Audio Size: 0
+Downloads Size: 0
+System Size: 8589934592
+Other Size: 0
+Package Names: ["com.wbd.stream","com.netflix.ninja","com.mitv.tvhome.atv"]
+App Sizes: [104857600,209715200,157286400]
+App Data Sizes: [20971520,31457280,10485760]
+Cache Sizes: [52428800,83886080,20971520]
