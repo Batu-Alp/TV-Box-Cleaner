@@ -15,5 +15,5 @@ System Size: 8589934592
 Other Size: 0
 Package Names: ["com.wbd.stream","com.netflix.ninja","com.mitv.tvhome.atv"]
 App Sizes: [104857600,209715200,157286400]
-App Data Sizes: [20971520,31457280,10485760]
+App Data Sizes: [73400320,115343360,31457280]
 Cache Sizes: [52428800,83886080,20971520]
