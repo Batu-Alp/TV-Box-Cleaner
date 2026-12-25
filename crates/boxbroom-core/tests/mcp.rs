@@ -103,3 +103,17 @@ fn app_details_show_state_and_limits() {
     assert_eq!(details["app"]["enabled"], true);
     assert!(call(&bench, "get_app_details", json!({ "package": "com.a;ls" })).1);
 }
+
+#[test]
+fn a_long_app_list_stays_short_and_complete() {
+    let bench = Bench::new();
+    let names: Vec<String> = (0..250).map(|i| format!("com.vendor.part{i}")).collect();
+    bench.state().system.extend(names.iter().cloned());
+    let (text, is_error) = call(&bench, "list_apps", json!({}));
+    assert!(!is_error && text.len() < 15_000, "{}", text.len());
+    let list: Value = serde_json::from_str(&text).unwrap();
+    let rest = list["smallProtectedApps"].as_array().unwrap();
+    assert!(names.iter().all(|n| rest.contains(&json!(n))));
+    let apps = list["apps"].as_array().unwrap();
+    assert!(apps.iter().any(|a| a["package"] == GAME));
+}

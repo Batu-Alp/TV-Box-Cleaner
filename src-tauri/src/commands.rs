@@ -297,11 +297,19 @@ pub async fn assistant_send(
             Err(TryLockError::WouldBlock) => return Err(CommandError::Busy),
         };
         let message = message.as_deref().unwrap_or(INSPECT_MESSAGE);
-        let next = assistant.send(message, session.as_deref(), &stop, |event| {
+        let result = assistant.send(message, session.as_deref(), &stop, |event| {
             // The window may be closing.
             let _ = on_event.send(event);
-        })?;
-        *session = Some(next);
+        });
+        match result {
+            Ok(next) => *session = Some(next),
+            Err(error) => {
+                if error == AssistantError::ConversationLost {
+                    *session = None;
+                }
+                return Err(error.into());
+            }
+        }
         Ok(())
     })
     .await

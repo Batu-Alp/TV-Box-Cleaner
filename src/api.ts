@@ -142,6 +142,7 @@ export type ErrorKind =
   | "limitReached"
   | "toolsUnavailable"
   | "invalidMessage"
+  | "conversationLost"
   | "stopped"
   | "assistantFailed"
   | Block;

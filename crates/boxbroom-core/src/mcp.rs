@@ -105,8 +105,11 @@ impl<'a, R: Runner> Server<'a, R> {
         let (adb, settings) = (self.open)().map_err(describe)?;
         let list = adb.apps(&settings).map_err(describe)?;
         let memory = adb.app_memory().ok();
-        let apps: Vec<Value> = list.apps.iter().map(|app| app_json(app, memory.as_ref())).collect();
-        Ok(json!({ "readAtMs": list.read_at_ms, "apps": apps }))
+        let (details, rest): (Vec<_>, Vec<_>) =
+            list.apps.iter().partition(|app| is_interesting(app, memory.as_ref()));
+        let details: Vec<_> = details.iter().map(|app| app_json(app, memory.as_ref())).collect();
+        let rest: Vec<_> = rest.iter().map(|app| &app.package).collect();
+        Ok(json!({ "readAtMs": list.read_at_ms, "apps": details, "smallProtectedApps": rest }))
     }
 
     fn app_details(&self, package: &str) -> Result<Value, String> {
@@ -147,6 +150,18 @@ impl<'a, R: Runner> Server<'a, R> {
     fn cleaner<'b>(&'b self, adb: &'b Adb<R>, settings: &'b Settings) -> Cleaner<'b, R> {
         Cleaner::new(adb, settings, self.history, &|_| {})
     }
+}
+
+/// The box has far more than a hundred packages. Small protected ones that are
+/// not running are only named, so that the answer stays short enough.
+fn is_interesting(app: &App, memory: Option<&AppMemory>) -> bool {
+    const LARGE_BYTES: u64 = 20 * 1024 * 1024;
+    let size = app.storage.map_or(0, |s| s.app_bytes + s.data_bytes + s.cache_bytes);
+    app.disable_block.is_none()
+        || app.in_use
+        || app.enabled == Some(false)
+        || size >= LARGE_BYTES
+        || memory.is_some_and(|m| m.bytes.contains_key(&app.package))
 }
 
 fn app_json(app: &App, memory: Option<&AppMemory>) -> Value {
@@ -202,7 +217,7 @@ fn tool_list() -> Value {
         ),
         read(
             "list_apps",
-            "All installed apps with storage, RAM, state and whether the safety rules or the household block changing them. enabled means that the app may run, not that it is running. ramBytes is null when no process was seen or RAM could not be read. markedAsUsed is the switch \"Kullanıyoruz\" that the user sets by hand to protect an app, it does not mean that the app is running. App sizes are cached by the box and can be old. Can take a minute.",
+            "All installed apps with storage, RAM, state and whether the safety rules or the household block changing them. enabled means that the app may run, not that it is running. ramBytes is null when no process was seen or RAM could not be read. markedAsUsed is the switch \"Kullanıyoruz\" that the user sets by hand to protect an app, it does not mean that the app is running. App sizes are cached by the box and can be old. smallProtectedApps are under 20 MB or of unknown size, not running and cannot be changed. Can take a minute.",
             json!({}),
             json!([])
         ),

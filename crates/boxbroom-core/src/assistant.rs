@@ -59,6 +59,8 @@ pub enum AssistantError {
     /// Our own tool server did not start, or unexpected tools were offered.
     ToolsUnavailable,
     InvalidMessage,
+    /// Claude Code no longer knows the conversation.
+    ConversationLost,
     Stopped,
     AssistantFailed,
 }
@@ -80,7 +82,12 @@ pub fn find_claude() -> Option<PathBuf> {
     if let Some(home) = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME")) {
         folders.push(PathBuf::from(home).join(".local").join("bin"));
     }
-    folders.into_iter().filter(|f| f.is_absolute()).map(|f| f.join(name)).find(|p| p.is_file())
+    find_in(&folders, name)
+}
+
+/// Skips relative folders, which could point anywhere.
+fn find_in(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
+    folders.iter().filter(|f| f.is_absolute()).map(|f| f.join(name)).find(|p| p.is_file())
 }
 
 pub struct Assistant {
@@ -168,7 +175,12 @@ impl Assistant {
             thread::spawn(move || stdin.write_all(message.as_bytes()));
         }
         let result = match child.stdout.take() {
-            Some(stdout) => read_stream(BufReader::new(stdout), on_event),
+            Some(stdout) => match read_stream(BufReader::new(stdout), on_event) {
+                Err(AssistantError::ConversationLost) if session.is_none() => {
+                    Err(AssistantError::AssistantFailed)
+                }
+                result => result,
+            },
             None => Err(AssistantError::AssistantFailed),
         };
         let stopped = {
@@ -334,7 +346,13 @@ fn read_stream(
             }
             Some("result") => {
                 if message["is_error"] != false {
-                    return Err(failure.unwrap_or(AssistantError::AssistantFailed));
+                    // An unknown conversation fails before anything has started.
+                    let unknown = if tools_checked {
+                        AssistantError::AssistantFailed
+                    } else {
+                        AssistantError::ConversationLost
+                    };
+                    return Err(failure.unwrap_or(unknown));
                 }
                 return message["session_id"]
                     .as_str()
@@ -490,6 +508,16 @@ mod tests {
     }
 
     #[test]
+    fn claude_is_found_only_where_it_exists() {
+        let folder = tempfile::tempdir().unwrap();
+        let folders = [PathBuf::from("relative"), folder.path().to_path_buf()];
+        assert_eq!(find_in(&folders, "claude.exe"), None);
+        let file = folder.path().join("claude.exe");
+        fs::write(&file, "").unwrap();
+        assert_eq!(find_in(&folders, "claude.exe"), Some(file));
+    }
+
+    #[test]
     fn problems_are_told_apart() {
         let failed = |kind: &str| {
             read(&[
@@ -501,6 +529,11 @@ mod tests {
         assert_eq!(failed("authentication_failed"), (Err(AssistantError::SignedOut), vec![]));
         assert_eq!(failed("rate_limit"), (Err(AssistantError::LimitReached), vec![]));
         assert_eq!(failed("server_error"), (Err(AssistantError::AssistantFailed), vec![]));
+        let lost =
+            json!({ "type": "result", "subtype": "error_during_execution", "is_error": true });
+        assert_eq!(read(std::slice::from_ref(&lost)).0, Err(AssistantError::ConversationLost));
+        let started = init(json!([]), "connected");
+        assert_eq!(read(&[started, lost]).0, Err(AssistantError::AssistantFailed));
         // The process ended without a result.
         assert_eq!(read(&[]).0, Err(AssistantError::AssistantFailed));
     }

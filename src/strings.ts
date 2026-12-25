@@ -226,6 +226,7 @@ export const s = {
     limitReached: "Claude kullanım sınırına ulaşıldı. Bir süre sonra tekrar dene.",
     toolsUnavailable: "Claude kutunun bilgilerine güvenli şekilde bağlanamadı, bu yüzden durduruldu.",
     invalidMessage: "Mesaj boş veya çok uzun.",
+    conversationLost: "Önceki sohbete devam edilemedi. Mesajını tekrar gönder, yeni bir sohbet başlar.",
     stopped: "Durduruldu.",
     assistantFailed: "Claude yanıt veremedi. İnternet bağlantını kontrol edip tekrar dene.",
     protected: "Kutunun çalışması için gerekli, bu yüzden korunuyor.",
