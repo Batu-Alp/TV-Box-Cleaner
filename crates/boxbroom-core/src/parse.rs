@@ -57,11 +57,7 @@ pub fn meminfo(text: &str) -> Memory {
     };
     let usage = |total: Option<u64>, free: Option<u64>| {
         let (total_bytes, free_bytes) = (total?, free?);
-        Some(Usage {
-            total_bytes,
-            free_bytes,
-            used_bytes: total_bytes.checked_sub(free_bytes)?,
-        })
+        Some(Usage { total_bytes, free_bytes, used_bytes: total_bytes.checked_sub(free_bytes)? })
     };
     Memory {
         ram: usage(bytes("MemTotal"), bytes("MemAvailable")).filter(|u| u.total_bytes > 0),
@@ -79,11 +75,7 @@ pub fn data_usage(text: &str) -> Option<Usage> {
     let fields: Vec<&str> = rest.split_whitespace().collect();
     let kb = |index: usize| fields.get(index)?.parse::<u64>().ok()?.checked_mul(1024);
     fields.get(4)?.strip_suffix('%')?;
-    Some(Usage {
-        total_bytes: kb(1).filter(|t| *t > 0)?,
-        used_bytes: kb(2)?,
-        free_bytes: kb(3)?,
-    })
+    Some(Usage { total_bytes: kb(1).filter(|t| *t > 0)?, used_bytes: kb(2)?, free_bytes: kb(3)? })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -104,10 +96,7 @@ pub fn diskstats(text: &str) -> Option<BTreeMap<String, AppStorage>> {
     let data = sizes("App Data Sizes:")?;
     let cache = sizes("Cache Sizes:")?;
     // The lists only make sense together.
-    if [app.len(), data.len(), cache.len()]
-        .iter()
-        .any(|n| *n != names.len())
-    {
+    if [app.len(), data.len(), cache.len()].iter().any(|n| *n != names.len()) {
         return None;
     }
     let mut result = BTreeMap::new();
@@ -116,14 +105,7 @@ pub fn diskstats(text: &str) -> Option<BTreeMap<String, AppStorage>> {
         if let (Some(app_bytes), Some(data_bytes), Some(cache_bytes)) =
             (size(&app), size(&data), size(&cache))
         {
-            result.insert(
-                name,
-                AppStorage {
-                    app_bytes,
-                    data_bytes,
-                    cache_bytes,
-                },
-            );
+            result.insert(name, AppStorage { app_bytes, data_bytes, cache_bytes });
         }
     }
     Some(result)
@@ -138,12 +120,33 @@ pub fn packages(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Finds the packages in component names such as `com.app/.Activity`.
+pub fn component_packages(text: &str) -> BTreeSet<String> {
+    text.split_whitespace()
+        .filter_map(|word| word.split_once('/'))
+        .map(|(package, _)| package)
+        .filter(|name| is_valid_package_name(name))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Reads one animation scale. The outer `None` means unreadable, the inner one
+/// that the setting was never changed.
+pub fn animation_scale(text: &str) -> Option<Option<f64>> {
+    match text.trim() {
+        "null" => Some(None),
+        value => value.parse().ok().filter(|v| is_valid_animation_scale(*v)).map(Some),
+    }
+}
+
+pub fn is_valid_animation_scale(value: f64) -> bool {
+    (0.0..=10.0).contains(&value)
+}
+
 /// Parses "Total PSS by process" from `dumpsys meminfo` and adds up the
 /// processes of each app. `com.app:player` belongs to `com.app`.
 pub fn process_memory(text: &str) -> Option<BTreeMap<String, u64>> {
-    let mut lines = text
-        .lines()
-        .skip_while(|l| l.trim() != "Total PSS by process:");
+    let mut lines = text.lines().skip_while(|l| l.trim() != "Total PSS by process:");
     lines.next()?;
     let mut result = BTreeMap::new();
     for line in lines.take_while(|l| !l.trim().is_empty()) {

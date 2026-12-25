@@ -50,10 +50,7 @@ impl AppState {
     }
 
     fn settings(&self) -> Settings {
-        self.settings
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Keeps the change only when it reached the disk.
@@ -64,8 +61,7 @@ impl AppState {
         let mut current = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         let mut next = current.clone();
         change(&mut next)?;
-        next.save(&self.path)
-            .map_err(|_| CommandError::SettingsNotSaved)?;
+        next.save(&self.path).map_err(|_| CommandError::SettingsNotSaved)?;
         *current = next.clone();
         Ok(next)
     }

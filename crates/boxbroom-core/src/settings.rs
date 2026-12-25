@@ -73,10 +73,7 @@ impl Settings {
     }
 
     pub fn is_in_use(&self, package: &str) -> bool {
-        self.in_use
-            .get(package)
-            .copied()
-            .unwrap_or_else(|| IN_USE_BY_DEFAULT.contains(&package))
+        self.in_use.get(package).copied().unwrap_or_else(|| IN_USE_BY_DEFAULT.contains(&package))
     }
 
     /// Returns false when the package name is not valid.

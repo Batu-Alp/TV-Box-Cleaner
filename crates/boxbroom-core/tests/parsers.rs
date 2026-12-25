@@ -43,11 +43,7 @@ fn app_sizes() {
     assert_eq!(sizes.len(), 3);
     assert_eq!(
         sizes["com.wbd.stream"],
-        AppStorage {
-            app_bytes: 100 * MB,
-            data_bytes: 20 * MB,
-            cache_bytes: 50 * MB
-        }
+        AppStorage { app_bytes: 100 * MB, data_bytes: 20 * MB, cache_bytes: 50 * MB }
     );
     // Lists of different length cannot be matched to apps.
     let short = text.replace("Cache Sizes: [52428800,", "Cache Sizes: [");
@@ -88,4 +84,22 @@ fn device_list_states() {
     assert_eq!(state("192.0.2.1:5555"), Some(DeviceState::Connected));
     assert_eq!(state("192.0.2.3:5555"), Some(DeviceState::Offline));
     assert_eq!(state("192.0.2.4:5555"), None);
+}
+
+#[test]
+fn active_components() {
+    let found = |text| component_packages(text).into_iter().collect::<Vec<_>>();
+    let home = "priority=2 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\ncom.google.android.tvlauncher/.MainActivity\n";
+    assert_eq!(found(home), ["com.google.android.tvlauncher"]);
+    assert_eq!(found("com.a.keyboard/com.a.Service\n"), ["com.a.keyboard"]);
+    assert!(found("null").is_empty());
+}
+
+#[test]
+fn animation_scales() {
+    assert_eq!(animation_scale("0.5\n"), Some(Some(0.5)));
+    assert_eq!(animation_scale("null\n"), Some(None));
+    for bad in ["", "NaN", "inf", "-1", "11", "1;reboot"] {
+        assert_eq!(animation_scale(bad), None, "{bad}");
+    }
 }

@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::apps::Package;
+
 /// Commands that talk to the adb server on this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostCommand {
@@ -30,6 +32,85 @@ pub enum ReadCommand {
     SystemPackages,
     UserPackages,
     DisabledPackages,
+    Animation(AnimationKey),
+    BootCount,
+    BootCompleted,
+    Keyboard,
+    HomeApp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnimationKey {
+    Window,
+    Transition,
+    Animator,
+}
+
+impl AnimationKey {
+    pub const ALL: [Self; 3] = [Self::Window, Self::Transition, Self::Animator];
+
+    fn setting(self) -> &'static str {
+        match self {
+            Self::Window => "window_animation_scale",
+            Self::Transition => "transition_animation_scale",
+            Self::Animator => "animator_duration_scale",
+        }
+    }
+}
+
+/// Commands that change the box. Only this crate can run them, so every caller
+/// has to go through the safety checks in `cleaner`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum WriteCommand {
+    TrimCaches,
+    Disable(Package),
+    Enable(Package),
+    Uninstall(Package),
+    /// `None` removes the setting, which is how an untouched box looks.
+    SetAnimation(AnimationKey, Option<f64>),
+    Sync,
+    Reboot,
+}
+
+impl WriteCommand {
+    fn args(&self, target: &Target) -> Vec<String> {
+        let words: Vec<String> = match self {
+            Self::TrimCaches => to_strings(&["shell", "pm", "trim-caches", "4G"]),
+            Self::Disable(p) => {
+                to_strings(&["shell", "pm", "disable-user", "--user", "0", p.as_str()])
+            }
+            Self::Enable(p) => to_strings(&["shell", "pm", "enable", "--user", "0", p.as_str()]),
+            Self::Uninstall(p) => to_strings(&["shell", "pm", "uninstall", p.as_str()]),
+            Self::SetAnimation(key, Some(value)) => to_strings(&[
+                "shell",
+                "settings",
+                "put",
+                "global",
+                key.setting(),
+                &value.to_string(),
+            ]),
+            Self::SetAnimation(key, None) => {
+                to_strings(&["shell", "settings", "delete", "global", key.setting()])
+            }
+            Self::Sync => to_strings(&["shell", "sync"]),
+            Self::Reboot => to_strings(&["reboot"]),
+        };
+        let mut args = vec!["-s".to_string(), target.serial()];
+        args.extend(words);
+        args
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(match self {
+            Self::TrimCaches => 180,
+            Self::Uninstall(_) | Self::Sync => 60,
+            _ => 20,
+        })
+    }
+}
+
+fn to_strings(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| w.to_string()).collect()
 }
 
 impl HostCommand {
@@ -52,7 +133,7 @@ impl HostCommand {
 }
 
 impl ReadCommand {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 16] = [
         Self::Model,
         Self::AndroidVersion,
         Self::MemInfo,
@@ -62,6 +143,13 @@ impl ReadCommand {
         Self::SystemPackages,
         Self::UserPackages,
         Self::DisabledPackages,
+        Self::Animation(AnimationKey::Window),
+        Self::Animation(AnimationKey::Transition),
+        Self::Animation(AnimationKey::Animator),
+        Self::BootCount,
+        Self::BootCompleted,
+        Self::Keyboard,
+        Self::HomeApp,
     ];
 
     fn shell_args(self) -> &'static [&'static str] {
@@ -75,6 +163,28 @@ impl ReadCommand {
             Self::SystemPackages => &["pm", "list", "packages", "--user", "0", "-s"],
             Self::UserPackages => &["pm", "list", "packages", "--user", "0", "-3"],
             Self::DisabledPackages => &["pm", "list", "packages", "--user", "0", "-d"],
+            Self::Animation(AnimationKey::Window) => {
+                &["settings", "get", "global", "window_animation_scale"]
+            }
+            Self::Animation(AnimationKey::Transition) => {
+                &["settings", "get", "global", "transition_animation_scale"]
+            }
+            Self::Animation(AnimationKey::Animator) => {
+                &["settings", "get", "global", "animator_duration_scale"]
+            }
+            Self::BootCount => &["settings", "get", "global", "boot_count"],
+            Self::BootCompleted => &["getprop", "sys.boot_completed"],
+            Self::Keyboard => &["settings", "get", "secure", "default_input_method"],
+            Self::HomeApp => &[
+                "cmd",
+                "package",
+                "resolve-activity",
+                "--brief",
+                "-a",
+                "android.intent.action.MAIN",
+                "-c",
+                "android.intent.category.HOME",
+            ],
         }
     }
 
@@ -109,17 +219,12 @@ impl Target {
         let valid = !host.is_empty()
             && host.len() <= 253
             && host.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
         let numeric = host.chars().all(|c| c.is_ascii_digit() || c == '.');
         if !valid || port == 0 || (numeric && host.parse::<std::net::Ipv4Addr>().is_err()) {
             return None;
         }
-        Some(Self {
-            host: host.to_string(),
-            port,
-        })
+        Some(Self { host: host.to_string(), port })
     }
 
     pub fn serial(&self) -> String {
@@ -166,15 +271,11 @@ pub struct ProcessRunner {
 impl ProcessRunner {
     /// Only accepts an existing file that is named adb.
     pub fn new(adb: &Path) -> Result<Self, AdbError> {
-        let named_adb = adb
-            .file_stem()
-            .is_some_and(|stem| stem.eq_ignore_ascii_case("adb"));
+        let named_adb = adb.file_stem().is_some_and(|stem| stem.eq_ignore_ascii_case("adb"));
         if !named_adb || !adb.is_file() {
             return Err(AdbError::Missing);
         }
-        Ok(Self {
-            adb: adb.to_path_buf(),
-        })
+        Ok(Self { adb: adb.to_path_buf() })
     }
 }
 
@@ -202,11 +303,7 @@ impl Runner for ProcessRunner {
         };
 
         let mut command = Command::new(&self.adb);
-        command
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(pipe())
-            .stderr(pipe());
+        command.args(args).stdin(Stdio::null()).stdout(pipe()).stderr(pipe());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -239,11 +336,7 @@ impl Runner for ProcessRunner {
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
                 .map_err(|_| AdbError::Failed),
         };
-        Ok(Output {
-            success: status.success(),
-            stdout: collect(stdout)?,
-            stderr: collect(stderr)?,
-        })
+        Ok(Output { success: status.success(), stdout: collect(stdout)?, stderr: collect(stderr)? })
     }
 }
 
@@ -263,19 +356,20 @@ impl<R: Runner> Adb<R> {
     }
 
     pub fn host(&self, command: HostCommand) -> Result<Output, AdbError> {
-        self.runner
-            .run(&command.args(&self.target), command.timeout())
+        self.runner.run(&command.args(&self.target), command.timeout())
     }
 
     pub fn read(&self, command: ReadCommand) -> Result<String, AdbError> {
-        let output = self
-            .runner
-            .run(&command.args(&self.target), command.timeout())?;
+        let output = self.runner.run(&command.args(&self.target), command.timeout())?;
         if output.success {
             Ok(output.stdout)
         } else {
             Err(classify_failure(&output.stderr))
         }
+    }
+
+    pub(crate) fn write(&self, command: &WriteCommand) -> Result<Output, AdbError> {
+        self.runner.run(&command.args(&self.target), command.timeout())
     }
 }
 
@@ -306,10 +400,8 @@ mod tests {
 
     #[test]
     fn device_commands_are_exactly_the_approved_read_only_list() {
-        let actual: Vec<String> = ReadCommand::ALL
-            .iter()
-            .map(|c| c.args(&target()).join(" "))
-            .collect();
+        let actual: Vec<String> =
+            ReadCommand::ALL.iter().map(|c| c.args(&target()).join(" ")).collect();
         let expected = [
             "getprop ro.product.model",
             "getprop ro.build.version.release",
@@ -320,31 +412,52 @@ mod tests {
             "pm list packages --user 0 -s",
             "pm list packages --user 0 -3",
             "pm list packages --user 0 -d",
+            "settings get global window_animation_scale",
+            "settings get global transition_animation_scale",
+            "settings get global animator_duration_scale",
+            "settings get global boot_count",
+            "getprop sys.boot_completed",
+            "settings get secure default_input_method",
+            "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME",
         ]
         .map(|c| format!("-s tv.example:5555 shell {c}"));
         assert_eq!(actual, expected);
     }
 
     #[test]
+    fn changing_commands_have_fixed_arguments() {
+        let app = Package::parse("com.example.app").unwrap();
+        let cases = [
+            (WriteCommand::TrimCaches, "shell pm trim-caches 4G"),
+            (WriteCommand::Disable(app.clone()), "shell pm disable-user --user 0 com.example.app"),
+            (WriteCommand::Enable(app.clone()), "shell pm enable --user 0 com.example.app"),
+            (WriteCommand::Uninstall(app), "shell pm uninstall com.example.app"),
+            (
+                WriteCommand::SetAnimation(AnimationKey::Window, Some(0.5)),
+                "shell settings put global window_animation_scale 0.5",
+            ),
+            (
+                WriteCommand::SetAnimation(AnimationKey::Animator, None),
+                "shell settings delete global animator_duration_scale",
+            ),
+            (WriteCommand::Sync, "shell sync"),
+            (WriteCommand::Reboot, "reboot"),
+        ];
+        for (command, expected) in cases {
+            let args = command.args(&target()).join(" ");
+            assert_eq!(args, format!("-s tv.example:5555 {expected}"));
+            // `pm clear` would sign the user out of the app.
+            assert!(!args.contains("pm clear"));
+        }
+    }
+
+    #[test]
     fn target_rejects_options_and_shell_text() {
-        for bad in [
-            "",
-            " ",
-            "-s",
-            "a b",
-            "a;reboot",
-            "a:1",
-            "$(id)",
-            "999.1.1.1",
-            "1.2.3",
-        ] {
+        for bad in ["", " ", "-s", "a b", "a;reboot", "a:1", "$(id)", "999.1.1.1", "1.2.3"] {
             assert!(Target::new(bad, 5555).is_none(), "{bad:?} was accepted");
         }
         assert!(Target::new("tv.example", 0).is_none());
-        assert_eq!(
-            Target::new(" 192.0.2.10 ", 5555).unwrap().serial(),
-            "192.0.2.10:5555"
-        );
+        assert_eq!(Target::new(" 192.0.2.10 ", 5555).unwrap().serial(), "192.0.2.10:5555");
     }
 
     #[test]
@@ -362,15 +475,9 @@ mod tests {
     #[test]
     fn failures_are_classified() {
         let cases = [
-            (
-                "error: device unauthorized.\nThis adb server's ...",
-                AdbError::Unauthorized,
-            ),
+            ("error: device unauthorized.\nThis adb server's ...", AdbError::Unauthorized),
             ("adb.exe: device offline", AdbError::Disconnected),
-            (
-                "adb.exe: device 'tv.example:5555' not found",
-                AdbError::Disconnected,
-            ),
+            ("adb.exe: device 'tv.example:5555' not found", AdbError::Disconnected),
             ("error: closed", AdbError::Disconnected),
             ("sh: pm: not found", AdbError::Failed),
         ];

@@ -20,33 +20,20 @@ impl Runner for &FakeAdb {
     fn run(&self, args: &[String], _: Duration) -> Reply {
         let command = args.join(" ").replace("-s 192.0.2.10:5555 shell ", "");
         self.calls.lock().unwrap().push(command.clone());
-        self.replies
-            .get(&command)
-            .cloned()
-            .unwrap_or_else(|| ok(""))
+        self.replies.get(&command).cloned().unwrap_or_else(|| ok(""))
     }
 }
 
 fn ok(text: &str) -> Reply {
-    Ok(Output {
-        success: true,
-        stdout: text.into(),
-        stderr: String::new(),
-    })
+    Ok(Output { success: true, stdout: text.into(), stderr: String::new() })
 }
 
 fn fail(text: &str) -> Reply {
-    Ok(Output {
-        success: false,
-        stdout: String::new(),
-        stderr: text.into(),
-    })
+    Ok(Output { success: false, stdout: String::new(), stderr: text.into() })
 }
 
 fn devices(state: &str) -> Reply {
-    ok(&format!(
-        "List of devices attached\n192.0.2.10:5555\t{state}\n"
-    ))
+    ok(&format!("List of devices attached\n192.0.2.10:5555\t{state}\n"))
 }
 
 fn healthy() -> FakeAdb {
@@ -55,31 +42,13 @@ fn healthy() -> FakeAdb {
         ("devices", devices("device")),
         ("getprop ro.product.model", ok("MiTV-AFKR0\n")),
         ("getprop ro.build.version.release", ok("11\n")),
-        (
-            "cat /proc/meminfo",
-            ok(include_str!("fixtures/meminfo.txt")),
-        ),
+        ("cat /proc/meminfo", ok(include_str!("fixtures/meminfo.txt"))),
         ("df -k /data", ok(include_str!("fixtures/df_data.txt"))),
-        (
-            "dumpsys diskstats",
-            ok(include_str!("fixtures/diskstats.txt")),
-        ),
-        (
-            "dumpsys meminfo",
-            ok(include_str!("fixtures/dumpsys_meminfo.txt")),
-        ),
-        (
-            "pm list packages --user 0 -s",
-            ok(include_str!("fixtures/packages_system.txt")),
-        ),
-        (
-            "pm list packages --user 0 -3",
-            ok(include_str!("fixtures/packages_user.txt")),
-        ),
-        (
-            "pm list packages --user 0 -d",
-            ok(include_str!("fixtures/packages_disabled.txt")),
-        ),
+        ("dumpsys diskstats", ok(include_str!("fixtures/diskstats.txt"))),
+        ("dumpsys meminfo", ok(include_str!("fixtures/dumpsys_meminfo.txt"))),
+        ("pm list packages --user 0 -s", ok(include_str!("fixtures/packages_system.txt"))),
+        ("pm list packages --user 0 -3", ok(include_str!("fixtures/packages_user.txt"))),
+        ("pm list packages --user 0 -d", ok(include_str!("fixtures/packages_disabled.txt"))),
     ] {
         fake.replies.insert(command.into(), reply);
     }
@@ -97,12 +66,7 @@ impl FakeAdb {
     }
 
     fn count(&self, prefix: &str) -> usize {
-        self.calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|c| c.starts_with(prefix))
-            .count()
+        self.calls.lock().unwrap().iter().filter(|c| c.starts_with(prefix)).count()
     }
 }
 
@@ -127,10 +91,7 @@ fn every_connection_problem_has_its_own_state() {
     assert_eq!(waiting.adb().connect(), Connection::Unauthorized);
 
     let nobody = healthy()
-        .with(
-            "connect 192.0.2.10:5555",
-            ok("cannot connect to 192.0.2.10:5555"),
-        )
+        .with("connect 192.0.2.10:5555", ok("cannot connect to 192.0.2.10:5555"))
         .with("devices", ok("List of devices attached\n"));
     assert_eq!(nobody.adb().connect(), Connection::Unreachable);
 
@@ -171,10 +132,7 @@ fn app_list_combines_all_sources() {
     assert_eq!(app("com.mitv.tvhome.atv").enabled, Some(false));
     assert!(app("com.mitv.tvhome.atv").system);
     let netflix = app("com.netflix.ninja");
-    assert_eq!(
-        (netflix.name.as_str(), netflix.enabled),
-        ("Netflix", Some(true))
-    );
+    assert_eq!((netflix.name.as_str(), netflix.enabled), ("Netflix", Some(true)));
     assert!(netflix.in_use && !netflix.system && netflix.storage.is_some());
     assert_eq!(app("com.android.systemui").name, "com.android.systemui");
     assert_eq!(app("com.android.systemui").storage, None);
@@ -186,16 +144,10 @@ fn unreadable_details_stay_unknown() {
         .with("pm list packages --user 0 -d", fail("Exception"))
         .with("dumpsys diskstats", Err(AdbError::Timeout));
     let list = fake.adb().apps(&Settings::default()).unwrap();
-    assert!(list
-        .apps
-        .iter()
-        .all(|a| a.enabled.is_none() && a.storage.is_none()));
+    assert!(list.apps.iter().all(|a| a.enabled.is_none() && a.storage.is_none()));
 
     let empty = healthy().with("pm list packages --user 0 -s", ok(""));
-    assert_eq!(
-        empty.adb().apps(&Settings::default()),
-        Err(AdbError::Failed)
-    );
+    assert_eq!(empty.adb().apps(&Settings::default()), Err(AdbError::Failed));
 }
 
 #[test]
